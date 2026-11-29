@@ -7,7 +7,7 @@ import {mapSnapshot} from '../server/map-view.mjs';
 // Rollback switch for the lean views (docs/lean-fetch.md): VILLAGE_LEGACY_FETCH=1 restores the full payloads.
 const leanFetch=process.env.VILLAGE_LEGACY_FETCH!=='1';
 import {WorkspaceSync} from '../server/workspace-sync.mjs';
-import {syncResponse} from '../server/sync-response.mjs';
+import {syncResponse,contentResponse} from '../server/sync-response.mjs';
 const workspaceSync=new WorkspaceSync();
 import {WeeklyUsage} from '../server/weekly-usage.mjs';
 const weeklyUsage=new WeeklyUsage();
@@ -102,7 +102,7 @@ const handleRequest = async (req, res) => {
           const action=humanAction[1],flow=direct.flow;
           return json(res,200,action==='deadline'?await flow.humanDeadline(input):['plan','launch','assignPlan','discard'].includes(action)?await flow.humanCompose(input,action):action==='cancel-queued'?await flow.cancelQueued(input):action==='retry'||action==='resume'?await flow.continue(input,action==='retry'):await flow[action](input));
         }
-        const conversationAction=pathname.match(/^\/api\/direct\/conversations\/(get|read|job|followup|amend|withdraw|display|decide)$/);
+        const conversationAction=pathname.match(/^\/api\/direct\/conversations\/(get|read|input|job|followup|amend|withdraw|display|decide)$/);
         if(req.method==='POST'&&conversationAction){const action=conversationAction[1];return json(res,200,action==='get'?await direct.conversations.read(input.conversationId,input.actorRunId):action==='read'?await direct.conversations.material(input.conversationId,input.actorRunId,input.selector):await direct.conversations[action](input));}
         const requestAction=pathname.match(/^\/api\/direct\/requests\/(get|results|inputs|reconcileObservation|selfResume|delegate|continueChild|amend|respond|finish|plan|launch|assignPlan|discard|report|deadline)$/);
         if(req.method==='POST'&&requestAction){
@@ -178,7 +178,7 @@ const handleRequest = async (req, res) => {
     const file = resolve(root, ['/agents','/agents/'].includes(pathname) ? 'agents.html' : pathname === '/' ? 'index.html' : '.' + pathname);
     const content = await readFile(file);
     if(extname(file)==='.html')humanIntent.issue(req,res);
-    res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }); res.end(content);
+    await contentResponse(req,res,content,mime[extname(file)] || 'application/octet-stream');
   } catch (error) {
     if (error.code === 'ENOENT') { res.writeHead(404); res.end('Not found'); }
     else json(res, error.status || 500, { error: error.message });
