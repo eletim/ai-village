@@ -1,3 +1,4 @@
+import {isDiagnosticRun} from './self-check-reservation.mjs';
 import {continuationBoundary} from './purpose-continuation.mjs';
 import {initializePurposeContinuation} from './run-lifecycle.mjs';
 import {reconcileObservation} from './request-observation-reconcile.mjs';
@@ -28,9 +29,9 @@ const instruction=text=>{if(typeof text!=='string'||!text.trim()||text.length>16
 const runKey=(root,op)=>'flow-'+createHash('sha256').update(root+':'+op).digest('hex');
 export class RequestFlow {
  constructor(direct){this.d=direct;this.protocol=1;this.dispatching=new Map();this.reporting=new RequestReports(this);
-  for(const name of ['reconcileObservation','selfResume','report','deadline','humanDeadline','plan','launch','assignPlan','discard','humanCompose','amend','supplement','delegate','respond','finish','complete','continue','continueChild','cancelQueued','cancel']){
+  for(const name of ['reconcileObservation','selfResume','report','deadline','humanDeadline','plan','launch','assignPlan','discard','humanCompose','amend','supplement','delegate','respond','finish','complete','continue','continueChild','cancelQueued','cancel','withdrawChild']){
    const command=this[name].bind(this);
-   this[name]=(x,...args)=>this.d.units.run(x.humanRequestId,()=>command(x,...args)).catch(error=>{throw operationGuidance(error,name);});
+   this[name]=(x,...args)=>this.d.units.run(x.humanRequestId,async()=>{const actor=this.run(x.actorRunId||x.runId);if(isDiagnosticRun(this.d,actor)&&(!['report','selfResume','respond','finish'].includes(name)||(x.results?.length>0)))fail('診断入力では読取・報告・待機だけが許可されています');return command(x,...args);}).catch(error=>{throw operationGuidance(error,name);});
   }
   const start=this.start.bind(this);this.start=(id,...args)=>this.d.units.agent(id,()=>start(id,...args));
  }
@@ -84,7 +85,7 @@ export class RequestFlow {
  context(r){
   if(r.conversationId)return this.d.conversations.context(r);
   const q=this.root(r.humanRequestId),w=this.work(q,r.workId);
-  const inputs=w.inbox&&r.phase!=='report'?this.inputs(q.id,w.id).filter(i=>i.attempts.includes(r.id)).map(({id,kind,text,result,textSourceUnavailable})=>({id,kind,...(text&&r.instruction.includes(text)?{textInInstruction:true}:{text:text.slice(0,2000),truncated:text.length>2000}),textSourceUnavailable,result})):undefined;
+  const inputs=w.inbox&&r.phase!=='report'?this.inputs(q.id,w.id).filter(i=>i.attempts.includes(r.id)).map(({id,kind,text,result,textSourceUnavailable,diagnostic})=>({id,kind,...(diagnostic?{source:{actor:'program'},diagnostic:{scope:'village-read-only'}}:{}),...(text&&r.instruction.includes(text)?{textInInstruction:true}:{text:text.slice(0,2000),truncated:text.length>2000}),textSourceUnavailable,result})):undefined;
   return this.d.rules.dynamic(r)+this.d.rules.context({humanRequestId:q.id,workId:w.id,runId:r.id,origin:r.origin,phase:r.phase||'work',inputProtocol:q.inputProtocol||0,...(q.conversationId?{requester:q.requestedBy,...(q.purposeId?{purpose:{id:q.purposeId,previousRequestId:q.continuesRequestId||null,objective:this.root(q.purposeId).instruction,authorization:this.root(q.purposeId).requestedBy?.authorization}}:{}),recipient:{kind:'conversation',conversationId:q.conversationId}}:{}),...(r.runtimeHandover?{sessionHandover:r.runtimeHandover}:{}),...(w.metadata.reporting?{deadline:{version:w.metadata.reporting.version,completionAt:w.metadata.reporting.completionAt,reportAt:w.metadata.reporting.reportAt,expired:w.metadata.reporting.expired,latestReport:w.metadata.reporting.reports.at(-1)}}:{}),...(inputs?{inputs}:{})});
  }
  // originKind tags who actually dispatched this independent new request. The browser's own
@@ -187,7 +188,7 @@ export class RequestFlow {
   return r;
  }
  async delegate(x){return compose(this,x,'delegate','agent');}
- async respond(x){return this.respondOrFinish(x,false);}
+ async respond(x){const r=this.run(x.runId),w=r&&this.work(this.root(r.humanRequestId),r.workId);if(isDiagnosticRun(this.d,r)&&!(w.selfResume?.current?.event==='self-check'&&w.selfResume.current.status==='scheduled'&&w.selfResume.current.actorRunId===r.id))fail('診断報告後はイベント待ちを再予約してください。監視を終了する場合はfinishを使ってください');return this.respondOrFinish(x,false);}
  async finish(x){return this.respondOrFinish(x,true);}
  async respondOrFinish(x,finish){return this.d.locked('request-graph',async()=>{
   const q=this.root(x.humanRequestId),w=this.work(q,x.workId);operation(x.operationId);
@@ -389,7 +390,7 @@ export class RequestFlow {
      const previous=this.run(w.currentRunId),agent=this.d.data.agents.find(a=>a.id===w.assignee);
      if(!agent||this.d.agentDeleting(agent))return;
      if(w.state.kind!=='active'||!previous||runState(previous)!=='completed'||!this.schedulable(previous)||!agentControls(agent).canSend)return;
-     const batch=w.inbox.filter(i=>!i.handledBy&&!i.retiredBy&&i.attempts.length<2).slice(0,24);if(!batch.length)return;
+     const batch=w.inbox.filter(i=>!i.handledBy&&!i.retiredBy&&i.attempts.length<(i.diagnostic?1:2)).slice(0,24);if(!batch.length)return;
      const handover={previousOutput:(previous.finalOutput||previous.output||'').slice(0,3000),previousOutputTruncated:(previous.finalOutput||previous.output||'').length>3000,children:q.requestGraph.nodes.filter(c=>c.parentId===w.id).map(c=>({requestId:c.id,state:c.state,assignee:c.assignee})),handledInputs:w.inbox.filter(i=>i.handledBy).map(i=>({id:i.id,kind:i.kind,...(i.text===(w.metadata.instruction||q.instruction)?{textInPurpose:true}:{text:i.text.slice(0,500),truncated:i.text.length>500})})).slice(-12)};
      const r=this.enqueue(q,w,'依頼を再開してください。元の目的: '+(w.metadata.instruction||q.instruction)+'\n引継ぎ抜粋（全文はrequests get/inputs）: '+JSON.stringify(handover)+'\n未対応入力を確認し、必要な判断のみ進めてください。既存の外部操作をやり直さない。','inbox:'+randomUUID(),'inbox',{inboxBatch:batch.map(i=>i.id),...(batch.some(i=>i.attachments?.length)?{attachments:[...new Map(batch.flatMap(i=>i.attachments||[]).map(a=>[a.id,a])).values()]}:{}),...(batch.some(i=>i.travelContexts?.length)?{travelContexts:batch.flatMap(i=>i.travelContexts||[])}:{})});
      for(const item of batch)w.inbox.find(i=>i.id===item.id).attempts.push(r.id);await this.d.save();

@@ -11,7 +11,7 @@ export class EventMonitor {
    const key=hostKey(a);let host=this.hosts.get(key);
    if(!host){
     host=this.hostFactory(a.connection);this.hosts.set(key,host);
-    host.on('ready',()=>{for(const a of this.d.data.agents.filter(a=>hostKey(a)===key))this.invalidate(a.id);});
+    host.on('ready',()=>{void this.d.selfCheck?.comprehensive();for(const a of this.d.data.agents.filter(a=>hostKey(a)===key))this.invalidate(a.id);});
     host.on('offline',()=>{for(const a of this.d.data.agents.filter(a=>hostKey(a)===key))this.invalidate(a.id);});
     host.on('changed',event=>{
      for(const a of this.d.data.agents.filter(a=>hostKey(a)===key)){

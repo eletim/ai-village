@@ -44,7 +44,7 @@ await notifier.init();
 const attachments=new AttachmentStore(dir);await attachments.init();
 const direct = new DirectAgents({dir:dir,remote:remoteExecutor(dir),notifier,attachments,villageUrl:`http://127.0.0.1:${port}`,remoteVillageUrl:process.env.VILLAGE_PUBLIC_ORIGIN||(addresses[1]?`http://${addresses[1]}:${port}`:undefined)});
 await direct.init();
-const changeStream=new ChangeStream(direct.events);todos.events.on('change',()=>direct.events.emit('change'));
+const changeStream=new ChangeStream(direct.events);direct.changeStream=changeStream;todos.events.on('change',()=>direct.events.emit('change'));
 const images = new ImageStore(dir);
 await images.init();
 const operations = new VillageOperations({dir}, notifier, {web:new WebReader(),images,todos,direct,travelRegistry,prs:new PullRequests(dir,library)});
@@ -52,6 +52,7 @@ const instanceId=randomUUID(), runningCommit=(await run('git',['rev-parse','HEAD
 const mime = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(apiValue(body))); };
 const handleRequest = async (req, res) => {
+  const started=performance.now();res.once('finish',()=>{if(req.method==='GET'&&/^\/api\/direct\/conversations(?:[/?]|$)/.test(req.url||''))direct.selfCheck?.evidence.record('conversation-latency',{ms:performance.now()-started});});
   try {
     if(!allowRequest(req,res))return;
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
@@ -59,6 +60,7 @@ const handleRequest = async (req, res) => {
     if (pathname.startsWith('/api/')) {
       if (pathname.startsWith('/api/direct')) {
         if(req.method==='GET'&&pathname==='/api/direct/rules'){const params=new URL(req.url,'http://localhost').searchParams;return json(res,200,params.get('action')&&params.get('phase')==='work'?direct.rulesFor(params.get('agentId')).action(params.get('action')):direct.rulesFor(params.get('agentId')).specification(params.get('phase')||'work'));}
+        if(req.method==='GET'&&pathname==='/api/direct/self-check')return json(res,200,direct.selfCheck?.snapshot()||{error:'検査は未起動です',checks:[]});
         if(req.method==='GET'&&pathname==='/api/direct/events')return changeStream.connect(req,res);
         if(req.method==='GET' && pathname==='/api/direct/usage')return json(res,200,await weeklyUsage.get());
         if(req.method==='GET' && pathname==='/api/direct/requests')return json(res,200,{requests:direct.flow.list()});
@@ -110,6 +112,7 @@ const handleRequest = async (req, res) => {
           const result=action==='cancel-queued'?await flow.cancelQueued(input):action==='get'?flow.get(input.humanRequestId):action==='inputs'?flow.inputs(input.humanRequestId,input.workId):action==='results'?flow.results(input.humanRequestId,input.workId):action==='retry'||action==='resume'?await flow.continue(input,action==='retry'):await flow[action](input);
           return json(res,200,result);
         }
+        if(req.method==='POST'&&pathname==='/api/direct/human/self-check'){if(['pause','resume'].includes(input.action)){await direct.persist(async()=>{direct.data.selfCheckPaused=input.action==='pause';await direct.save();});direct.selfCheck.pause(input.action==='pause');}else if(input.action!=='check')return json(res,400,{error:'未知の操作です'});if(input.action!=='pause')await direct.selfCheck.comprehensive();return json(res,200,direct.selfCheck.snapshot());}
         if(req.method==='POST' && pathname==='/api/direct/notifications/test'){if(input.agentId)direct.agent(input.agentId);return json(res,200,await notifier.test(input.agentId));}
         if(req.method==='POST' && pathname==='/api/direct/workshops')return json(res,201,await direct.putWorkshop(input));
         const workshop=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})$/);

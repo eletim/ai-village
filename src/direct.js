@@ -1,3 +1,4 @@
+import {selfCheckView} from './self-check.js';
 import {visiblePreview} from './secretary-preview.js';
 import {conversationAlertHTML,answerJobsHTML,conversationTurnHTML,latestAnswerStatuses} from './conversation-status.js';
 import {isProjectLeader,leaderMarker} from './leader-marker.js';
@@ -820,3 +821,5 @@ try{$('#suspended-projects').open=localStorage.getItem('village-suspended-open')
 $('#suspended-projects').addEventListener('toggle',()=>{try{localStorage.setItem('village-suspended-open',String($('#suspended-projects').open));}catch{}});
 
 bindRequestComposition({state:()=>state,api,refresh,newId:newRequestId});
+
+const healthView=selfCheckView();void healthView.update();subscribeChanges(()=>healthView.update(),{onDisconnect:()=>healthView.disconnected()});

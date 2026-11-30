@@ -1,3 +1,6 @@
+import {needsStopIntent} from './agent-stop-check.mjs';
+import {diagnosticInputsIntact} from './self-check-reservation.mjs';
+import {SelfCheck,requireCapability} from './self-check.mjs';
 import {inputScopesIntact} from './conversation-input-scope.mjs';
 import {initialInputObservation,applyInitialObservation,reserveInitialInput} from './initial-input.mjs';
 import {settleSupersededConversation} from './conversation-turn-observation.mjs';
@@ -125,9 +128,9 @@ export class DirectAgents {
     this.flow.init();this.conversations.init();
     migrateNotificationReviews(this.data,humanProjection(this.data));
     await this.save();
-    if(watch){for(const name of ['local-audit.jsonl','ssh-audit.jsonl'])void maintainAudit(this.dir,name).catch(()=>{});this.flow.reporting.start();this.monitor=new EventMonitor(this,this.hostFactory?{hostFactory:this.hostFactory}:{});this.monitor.start();void this.progress().catch(()=>{});}
+    if(watch){for(const name of ['local-audit.jsonl','ssh-audit.jsonl'])void maintainAudit(this.dir,name).catch(()=>{});this.flow.reporting.start();this.monitor=new EventMonitor(this,this.hostFactory?{hostFactory:this.hostFactory}:{});this.monitor.start();this.selfCheck=new SelfCheck(this);this.selfCheck.start();void this.progress().catch(()=>{});}
   }
-  close(){this.monitor?.close();this.flow.reporting.close();clearInterval(this.timer);this.owner?.close();this.store.close();}
+  close(){this.selfCheck?.close();this.monitor?.close();this.flow.reporting.close();clearInterval(this.timer);this.owner?.close();this.store.close();}
   presentation(){
     if(!this.presentationCache){const view=humanProjection(this.data);this.presentationCache={...view,projects:view.projects.filter(p=>!p.deletedAt),capabilities:{secretaryConversations:true,presence:true,requestSplitting:true,requestInbox:true,steering:true,travelContexts:true,attachments:!!this.attachments},reviews:this.reviewStates(view)};}
     // Completion emphasis follows the existing revision-bound read receipt.
@@ -326,8 +329,7 @@ export class DirectAgents {
       if(this.data.runs.some(r=>r.agentId===id&&(['sent','running'].includes(modelOf(r).state.kind)||modelOf(r).state.outcome==='unconfirmed')))fail('受付不明・未終了の実行があります。保存事実を変更せず、先に状態を確認してください');
       const workshop=this.data.workshops.find(w=>w.id===a.workshopId);
       if(!currentRuntimeWorkplaceAllowed(a,workshop))fail('登録された接続先・作業場所を確認してください');
-      const cap=await this.pmux(a,'tab','capabilities');
-      if(cap.initialCodexLaunch?.ownedInput!==1||cap.initialCodexLaunch?.client!==1)fail('PurpleMuxの所有付き初回入力に対応していません');
+      await this.checkCapability(a,'initialCodexLaunch');
       const proof=JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName]);
       const absent=async()=>{
         const checkTabs=async()=>{const {tabs}=await this.pmux(a,'tab','list','-w',a.workspaceId);
@@ -418,7 +420,7 @@ export class DirectAgents {
   });}
   async save(options){return this.persistence.run(async()=>{
     const restore=this.units.checkpoint()||checkpoint(this.persistence.context.getStore()?.roots||this.data);
-    try{const task=this.store.save(options);this.queue=task;await task;this.presentationCache=null;this.flow.reporting.schedule(this.store.lastChanges.filter(c=>c.kind==='requests').map(c=>c.id));
+    try{const task=this.store.save(options);this.queue=task;await task;this.presentationCache=null;this.selfCheck?.updateRuns(this.store.lastChanges);this.flow.reporting.schedule(this.store.lastChanges.filter(c=>c.kind==='requests').map(c=>c.id));
       if(this.publishedFingerprint!==this.store.fingerprint){this.publishedFingerprint=this.store.fingerprint;setImmediate(()=>{this.events.emit('change');if(this.monitor&&!this.monitor.closed){this.monitor.update();void this.progress().catch(()=>{});}});}
       const scope=this.persistence.context.getStore();if(scope.restore)scope.restore=restore;
     }catch(error){error.persistenceFailure=true;if(error.persistenceUncertain)this.persistence.failure=error;throw error;}
@@ -459,6 +461,7 @@ export class DirectAgents {
     await appendAudit(this.dir,'local-audit.jsonl',{at:now(),agentId:a.id,command:args[0],operation:args[0]==='purplemux'?args.slice(1,3):[]});
     return this.localRun(args[0]==='purplemux'?this.localBin:args[0],args.slice(1));
   }
+  async checkCapability(a,feature){if(this.selfCheck)return this.selfCheck.capability(a,feature);let value;try{value=await this.pmux(a,'tab','capabilities');}catch{}return requireCapability({subject:a.workshopId,at:Date.now(),value},feature);}
   async pmux(a,...args){return JSON.parse(await this.execute(a,['purplemux',...args]));}
   async runtime(a,status){this.runtimeReader ||= new RuntimeReader(this.dir);return this.runtimeReader.read(a,status,(agent,args)=>this.observationCommand(agent,args));}
   async create(input){return this.locked('projects',()=>this.locked('create:'+input.requestId,()=>this.createOnce(input)));}
@@ -478,7 +481,9 @@ export class DirectAgents {
       a.villageConnection.rulesAgentId=a.id;
       await checkRemoteConnection(this,a);
     }
-    if(launchProfile){const cap=await this.pmux(a,'tab','capabilities');if(cap?.launchProfile?.version!==1||cap.launchProfile.provider!=='claude'||cap.launchProfile.arguments!==true||cap.launchProfile.sessionStart!==true)fail('PurpleMuxがlaunchProfileをサポートしていません',400);}
+    if(launchProfile)await this.checkCapability(a,'launchProfile');
+    const initial=provider==='codex'&&w.connectionType==='local';
+    if(initial)await this.checkCapability(a,'initialCodexLaunch');
     await this.persist(async()=>{bindAgent(a);agentChange(a,{type:'start',actor:'human'});this.data.agents.push(a);await this.save();});
     return this.locked(a.id,async()=>{
       try{
@@ -487,8 +492,6 @@ export class DirectAgents {
         if(!ws.id||!ws.initialTab?.tabId)throw Error('workspace応答の識別情報が不足しています');
         await this.persist(async()=>{Object.assign(a,{workspaceId:ws.id,initialTabId:ws.initialTab.tabId});await this.save();});
         await this.installInstructions(a);
-        let initial=false;
-        if(provider==='codex'&&w.connectionType==='local'){try{const cap=await this.pmux(a,'tab','capabilities');initial=cap.initialCodexLaunch?.ownedInput===1&&cap.initialCodexLaunch?.client===1;}catch{}}
         const tab=initial?(await this.pmux(a,'tab','list','-w',a.workspaceId)).tabs?.find(t=>t.tabId===ws.initialTab.tabId&&t.workspaceId===a.workspaceId&&!t.agentProviderId):await this.pmux(a,'tab','create','-w',a.workspaceId,'-n',name,'-t',provider==='claude'?'claude-code':'codex-cli',...(launchProfile?['--launch-profile',JSON.stringify(launchProfile)]:[]));
         if(!tab?.tabId||!tab.sessionName)throw Error('tab応答の識別情報が不足しています');
         if(initial)a.initialInput={shellTabId:tab.tabId,sessionName:tab.sessionName};
@@ -509,7 +512,7 @@ export class DirectAgents {
     const retirementHold=()=>this.holdRetiredRun(r);
     if(r.autoRecoveryFrom||r.purposeContinuation?.deliveryId||r.relayRecoveryOf||r.conversationSource?.kind==='secretary')return blocked('legacy-recovery-read-only','旧回復形式は履歴・進行中の観測専用です。未送信の旧入力は自動送信しません。');
     if(r.humanRequestId&&!this.flow.work(this.flow.root(r.humanRequestId),r.workId).inbox)return blocked('legacy-work-read-only','旧形式の仕事は履歴と送信済みの観測専用です。未送信の処理は移行判断まで保留します。');
-    if(!inputScopesIntact(this,r))return blocked('dispatch-boundary-changed','入力の対象許可が変わりました。新しい指示を確認してください。');
+    if((!inputScopesIntact(this,r)||!diagnosticInputsIntact(this,r)))return blocked('dispatch-boundary-changed','入力の対象許可が変わりました。新しい指示を確認してください。');
     if(!retirementRunAllowed(this.data,a,r))return retirementHold();
     if(r.childContinuation)return blocked('legacy-continuation-held','旧形式の未送信継続は保留しています。仕事の移行確認が必要です。再送はしていません。');
     if(this.agentDeleting(a)||(a.agentModel?.intent==='stop'||agentControls(a).state==='terminated')||!a.tabId)return blocked('target-unavailable-before-dispatch');
@@ -569,7 +572,7 @@ export class DirectAgents {
       if(!continuationScopeIntact(this,r)||!continuationBoundary(this.flow.run(r.runModel.retryOf),confirmed,a.runtime,a))return blocked('dispatch-boundary-changed','照会待ち中に継続元の状態が変わりました。現在の入力・終端を再観測してください。');
     }
     const deliveredInstruction=await this.persist(async()=>{
-      if(!inputScopesIntact(this,r)){changeRun(r,{type:'dispatch-blocked',actor:'program',at:Date.now(),reason:'dispatch-boundary-changed'});r.error='入力の対象許可が変わりました。再送していません。';await this.save();return null;}
+      if((!inputScopesIntact(this,r)||!diagnosticInputsIntact(this,r))){changeRun(r,{type:'dispatch-blocked',actor:'program',at:Date.now(),reason:'dispatch-boundary-changed'});r.error='入力の対象許可が変わりました。再送していません。';await this.save();return null;}
       if(retireDecisionReminder(this.data,r)){await this.save();return null;}
       if(r.purposeContinuation&&!continuationScopeIntact(this,r)){changeRun(r,{type:'dispatch-blocked',actor:'program',at:Date.now(),reason:'dispatch-boundary-changed'});r.error='後着入力または目的が変わりました。現在の指示を確認してください。';await this.save();return null;}
       if(this.agentDeleting(a)||runState(r)!=='queued'||r.phase==='report'&&!this.flow.reportCurrent(r))return null;
@@ -629,7 +632,7 @@ export class DirectAgents {
   }
   updateAvailability(a){
     if(!a.agentModel)bindAgent(a);
-    if(this.agentDeleting(a)&&a.agentModel.intent!=='stop')agentChange(a,{type:'stop',actor:'human'});
+    if(this.agentDeleting(a)&&needsStopIntent(a))agentChange(a,{type:'stop',actor:'human'});
     projectControls(a,this.data.runs);
   }
   observationKey(a,runs){const {lastCheckedAt,runtime,...durable}=a;return JSON.stringify([durable,runs]);}
@@ -803,12 +806,12 @@ export class DirectAgents {
   }
 
   async stop(id,{requireProcessEvidence=false}={}){return this.locked(id,async()=>{
-    const a=this.agent(id);if(agentControls(a).state==='terminated'&&(!requireProcessEvidence||a.processVerification?.remainingOwned===0))return a;
+    const a=this.agent(id);if(agentControls(a).state==='terminated'&&!requireProcessEvidence)return a;
     if(!a.tabId)fail('tab識別情報がないため、PurpleMuxで確認してください');
     const {tabs}=await this.pmux(a,'tab','list','-w',a.workspaceId);
     const target=tabs.find(t=>t.tabId===a.tabId);
     if(target&&target.sessionName!==a.sessionName)fail('tabの識別情報が一致しません');
-    await this.persist(async()=>{agentChange(a,{type:'stop',actor:'human'});await this.save();});
+    await this.persist(async()=>{if(needsStopIntent(a))agentChange(a,{type:'stop',actor:'human'});await this.save();});
     try{
       if(requireProcessEvidence&&!target&&!a.ownedProcesses)throw Error('tabがなく所有プロセスを照合できません。手動確認が必要です');
       if(target&&!a.ownedProcesses){const owned=JSON.parse(await this.execute(a,['python3','-c',captureProcessesScript,a.sessionName]));await this.persist(async()=>{a.ownedProcesses=owned;await this.save();});}
