@@ -149,6 +149,18 @@ export class SelfCheck {
   if(!this.evidence.values.has('conversation-latency'))add({id:'conversation-latency',subject:'village',at:null,value:undefined,applicable:false,ok:()=>true,impact:'会話読取の観測はまだありません',next:'通常の会話取得で計測します'});
   if(this.closed||this.paused)return;
   for(const c of rows)c.target=agents.get(c.subject)?.name||(c.subject==='village'?'村':c.subject==='notifications'?'通知':c.subject==='monitor'?'観測接続':c.root==='local'||c.subject==='local'?'村と同じホスト':c.root?.startsWith('ssh:')||c.subject?.startsWith('ssh:')?'遠隔接続':agents.get(c.root)?.name||'仕事の記録');
+  // Shared monitor bootstrap is not a failed observation. Bound the wait from
+  // service start, never from reconnect; keep all rows visible as unconfirmed.
+  if(now-this.startedAt<90000)for(const c of rows){
+   if(c.state!=='unconfirmed')continue;
+   if(c.id==='connection'){
+    const host=this.d.monitor?.hosts.get(c.subject);
+    if(host&&!Number.isFinite(host.lastReceived))c.refreshPending=true;
+   }else if(c.id==='runtime'||c.id==='tracking'){
+    const a=agents.get(c.id==='runtime'?c.subject:this.activeRuns.get(c.subject)?.agentId);
+    if(a&&!Number.isFinite(Date.parse(a.lastCheckedAt))&&a.agentModel?.observation?.process!=='absent')c.refreshPending=true;
+   }
+  }
   // Initial discovery/short refresh backlog is visible, but is not an incident storm.
   for(const c of rows)if(c.state==='unconfirmed'){
    const a=agents.get(c.subject),key=['access','paths','network'].includes(c.id)&&a?'config:'+hostKey(a)+':'+this.connectionReference(a):c.id.startsWith('capability:')?'cap:'+c.subject:budgets[c.id]?c.id:null;
