@@ -4,7 +4,7 @@ import {SelfCheck,reconcileEpisodes,runtimeIdentity} from '../server/self-check.
 import {CheckRefresh,budgets} from '../server/self-check-refresh.mjs';
 function fixture(t){
  let now=1000000,broken=false;const a={id:'a',name:'担当',provider:'codex',connection:{connectionType:'local'},tabId:'t',lastCheckedAt:new Date(now).toISOString(),runtime:{agentSessionId:'current'},observedSessionId:'current',agentModel:{observation:{connected:true,process:'alive'}}};
- const calls=[],host={ready:true,generation:'g1',lastReceived:now,executeRead:async args=>{calls.push(args[0]);if(args[0]==='purplemux')return JSON.stringify({initialCodexLaunch:{ownedInput:broken?0:1,client:1}});if(args[0]==='env'){if(broken)throw Error('auth');return JSON.stringify({ok:true,clientConnectionVersion:1,result:{revision:'rules'}});}return JSON.stringify({cliReadable:!broken,node:{versionAvailable:true},codex:{versionAvailable:true},purplemux:{versionAvailable:true},network:{reachable:!broken}});}};
+ const calls=[],host={ready:true,generation:'g1',lastReceived:now,executeRead:async args=>{calls.push(args[0]);if(args[0]==='purplemux')return JSON.stringify({initialCodexLaunch:{ownedInput:broken?0:1,client:1}});if(args[0]==='env'){if(broken)throw Error('auth');return JSON.stringify({ok:true,clientConnectionVersion:1,result:{revision:'rules'}});}return JSON.stringify({cliReadable:!broken,node:{versionAvailable:true},codex:{versionAvailable:true},purplemux:{available:true},network:{reachable:!broken}});}};
  const d={dir:'/tmp',villageUrl:'http://village.invalid',data:{agents:[a],runs:[],requests:[]},rules:{specification:()=>({revision:'rules'})},startupInstructions:()=>'',monitor:{hosts:new Map([['local',host]])},persistence:{},notifier:{journalAvailable:true,diagnosticStatus:()=>({count:0})},changeStream:{clients:[]},flow:{run:()=>undefined}};
  const check=new SelfCheck(d,{clock:()=>now});t.after(()=>check.close());check.evidence.local=async()=>{};let storage=0,distribution=0;
  check.evidence.snapshot=async()=>{storage++;check.evidence.record('storage',{integrity:true,missingReferences:0,handoverInvalid:0});};check.evidence.distribution=async()=>{distribution++;check.evidence.record('distribution',{present:true});};
@@ -45,4 +45,12 @@ test('missing current ID with old active tracking is unconfirmed; unused initial
 test('expected unobserved checks remain unknown and disconnected identity is never healthy',async t=>{
  const f=fixture(t);f.host.ready=false;await f.check.collect();
  for(const id of ['storage','distribution','capability:initialCodexLaunch','runtime-identity'])assert.equal(f.check.checks.find(c=>c.id===id)?.state,'unconfirmed',id);
+});
+
+test('cold restart identity stays visible and unclaimed until first observation or bounded grace expires',async t=>{
+ const f=fixture(t);delete f.a.runtime;delete f.a.lastCheckedAt;await f.check.collect();
+ const row=()=>f.check.checks.find(c=>c.id==='runtime-identity');assert.equal(row().state,'unconfirmed');assert.equal(row().refreshPending,true);assert.deepEqual(reconcileEpisodes({},[row()],f.now()),{});
+ f.advance(90001);await f.check.collect();assert(Object.keys(reconcileEpisodes({},[row()],f.now())).length===1);
+ f.a.lastCheckedAt=new Date(f.now()).toISOString();f.a.runtime={agentSessionId:'current'};await f.check.collect();assert.equal(row().state,'healthy');
+ delete f.a.runtime;await f.check.collect();assert.equal(row().state,'unconfirmed');assert.notEqual(row().refreshPending,true);
 });
