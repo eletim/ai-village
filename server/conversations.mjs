@@ -1,3 +1,4 @@
+import {diagnosticReports} from './diagnostic-reports.mjs';
 import {diagnosticRegistration} from './diagnostic-purpose.mjs';
 import {inputScope,addressedScope,resolveInput} from './conversation-input-scope.mjs';
 import {initialInputObservation} from './initial-input.mjs';
@@ -36,6 +37,7 @@ function purposeLabel(data,c,q){
 function plainDelivery(data,c,q,kind,material,id){
  const label=purposeLabel(data,c,q),worker=data.agents.find(a=>a.id===rootNode(q).assignee),sender='担当（'+(worker?.name||rootNode(q).assignee)+'）';
  const body=text=>{text=String(text||'');return text.length<=DELIVERY_BODY_LIMIT?text:text.slice(0,DELIVERY_BODY_LIMIT)+'\n\n（長いため途中までです。全文：conversations read '+c.id+' RUN_ID \'{"kind":"delivery","id":"'+id+'"}\'。RUN_ID は末尾のタグの値）';};
+ if(kind==='important-change'&&material.diagnostic)return sender+'から村の異常診断の報告が届きました（'+label+'）。仕事の完了や新しい操作許可ではありません。状況を人間に説明し、診断担当の待機を維持してください。\n\n'+body(material.text);
  if(kind==='result')return sender+'から報告が届きました（'+label+'）。\n\n'+body(material.output);
  if(kind==='question')return sender+'から質問が届きました（'+label+'）。\n\n'+body(material.text);
  if(kind==='extension')return sender+'から期限の延長の提案が届きました（'+label+'）。\n\n'+body(material.text);
@@ -341,6 +343,7 @@ export class Conversations {
   const c=this.record(q.conversationId),w=rootNode(q),s=latest(w),before=c.deliveries.length;
   if(w.state.kind==='completed'&&w.state.by==='human'||w.state.kind==='withdrawn'&&w.decisions.at(-1)?.actor==='human')this.deliver(c,q,'human-closure:'+q.id,'important-change',{state:w.state,text:'人間が仕事の状態を変更しました。成果採用や外部効果の完了を推定せず、既存記録を確認してください。'});
   for(const e of w.metadata.reporting?.reports||[])if(['question','extension'].includes(e.kind))this.deliver(c,q,'report:'+e.id,e.kind,e);
+  for(const e of diagnosticReports(this.d,q,w))this.deliver(c,q,'report:'+e.id,'important-change',e);
   const current=this.d.flow.run(w.currentRunId);
   if(current&&['failed','interrupted','terminated'].includes(runState(current))&&w.state.kind==='active')this.deliver(c,q,'attention:'+current.id,'attention',{runId:current.id,outcome:runState(current),reason:current.error||current.runModel.state.reason||'確認が必要です',text:'仕事は正常に完了していません。受付不明の操作を自動再送せず状況を確認してください。'});
   if(w.state.kind==='submitted'&&s){
