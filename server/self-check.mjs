@@ -49,7 +49,7 @@ export function runtimeIdentity(a,trackedSessions,now,connected=a.agentModel?.ob
   impact:'現在のsessionを追跡中の履歴と照合できません',next:'担当が現在runtimeと旧session履歴を別々に確認してください。旧履歴の終端だけで正常化しません'},now);
 }
 export class SelfCheck {
- constructor(d,{clock=Date.now,interval=30000}={}){Object.assign(this,{d,clock,interval});this.checks=[];this.capabilities=new Map();this.closed=false;this.paused=d.data.selfCheckPaused===true;this.lastCompleted=null;this.lastStarted=null;this.inflight=new Map();this.registrations=new Map();this.activeRuns=new Map();this.evidence=new CheckEvidence(d,{clock});this.refresh=new CheckRefresh(this);}
+ constructor(d,{clock=Date.now,interval=30000}={}){Object.assign(this,{d,clock,interval});this.checks=[];this.capabilities=new Map();this.closed=false;this.paused=d.data.selfCheckPaused===true;this.lastCompleted=null;this.lastStarted=null;this.startedAt=clock();this.inflight=new Map();this.registrations=new Map();this.activeRuns=new Map();this.evidence=new CheckEvidence(d,{clock});this.refresh=new CheckRefresh(this);}
  register(q,w){this.registrations.set(q,w);}
  updateRuns(changes){for(const c of changes||[]){if(c.kind!=='runs')continue;const r=c.body&&JSON.parse(c.body);if(r&&['queued','sent','running'].includes(r.runModel?.state.kind))this.activeRuns.set(c.id,r);else this.activeRuns.delete(c.id);}}
  pause(value){this.paused=value;if(value){this.refresh.close();this.evidence.pause();}this.d.events?.emit('change');}
@@ -69,7 +69,7 @@ export class SelfCheck {
    jobs.push({key,host:hostId,signature:generation,refresh:budgets.remote.refresh,ready:()=>!!this.d.monitor?.hosts.get(hostId)?.ready,run:async signal=>{
     const a=members[0],c=this.connection(a);let access,paths;
     try{const result=JSON.parse(await host.executeRead([...connectionArgs(c,a.id),'--connection-check','rules','get','work'],{signal}));access={compatible:result.ok&&result.clientConnectionVersion===1&&result.result?.revision===this.d.rules.specification('work').revision};}catch{}
-    if(!signal.aborted)try{paths=JSON.parse(await host.executeRead(['python3','-c',pathProbe,c.cliPath,c.url,a.provider==='claude'?'claude':'codex'],{signal}));}catch{}
+    if(!signal.aborted)try{paths=JSON.parse(await host.executeRead(['python3','-c',pathProbe,c.cliPath,c.url,a.provider==='claude'?'claude':'codex',host.connection?.connectionType==='local'?(host.localBin||'purplemux'):'purplemux'],{signal}));}catch{}
     if(signal.aborted||this.d.monitor?.hosts.get(hostId)!==host||host.generation!==generation||!host.ready)return false;
     for(const member of members){if(this.connectionReference(member)!==reference)continue;for(const [kind,value] of [['access',access],['paths',paths],['network',paths?.network]])this.evidence.record(kind+':'+member.id,value?{...value,observerGeneration:generation,reference}:undefined);}
     return !!access&&!!paths;
@@ -98,7 +98,11 @@ export class SelfCheck {
    add({id:'runtime',subject:a.id,root,at,ttl:Infinity,value:this.d.monitor?.hosts.get(root)?.ready&&o?.connected?o:undefined,applicable:!!a.tabId&&a.agentModel?.intent!=='stop',ok:v=>v.process==='alive',impact:'Agentの実体を確認できません',next:'担当が保存された所有情報と実接続先を照合してください'});
    add({id:'contract',subject:a.id,root:a.id,at:now,applicable:a.agentModel?.intent!=='stop',value:a.inputEnvelope?{mode:a.inputEnvelope.mode,matches:a.inputEnvelope.hash===createHash('sha256').update(this.d.startupInstructions(a)).digest('hex')}:undefined,ok:v=>v.mode==='startup-v2'&&v.matches,impact:'起動契約の確認が必要です',next:'配置担当が保存契約とCLI参照を確認してください。起動済み契約は書き換えません'});
    if(a.agentModel?.observation?.process==='absent')add({id:'deletion-evidence',subject:a.id,root:a.id,at,value:a.processVerification?{verified:a.processVerification.remainingOwned===0}:undefined,ok:v=>v.verified,impact:'停止済みAgentの削除に必要な証拠が不足しています',next:'管理担当が通常の削除前照合で所有tabとprocessを確認してください'});
-   rows.push(runtimeIdentity(a,trackedSessions.get(a.id)||[],now,this.d.monitor?.hosts.get(root)?.ready&&o?.connected));
+   const identity=runtimeIdentity(a,trackedSessions.get(a.id)||[],now,this.d.monitor?.hosts.get(root)?.ready&&o?.connected);
+   // Runtime is deliberately not persisted. Show cold-start uncertainty, but
+   // allow the shared monitor one bounded observation window before dispatch.
+   if(identity.state==='unconfirmed'&&!Number.isFinite(at)&&now-this.startedAt<90000)identity.refreshPending=true;
+   rows.push(identity);
    if(a.runtimeUpgrade)add({id:'replacement',subject:a.id,root:a.id,at:now,value:a.runtimeUpgrade.state!=='unknown',ok:Boolean,impact:'交換候補の準備結果が不明です',next:'管理担当が保存候補を確認してください。再作成しません'});
   }
   for(const r of this.activeRuns.values()){
@@ -129,7 +133,7 @@ export class SelfCheck {
    for(const kind of ['access','paths','network']){
     const evidence=this.evidence.values.get(kind+':'+a.id),proof=evidence?.value;
     const value=host?.ready&&proof?.observerGeneration===host.generation&&proof?.reference===reference?proof:undefined;
-    add({id:kind,subject:a.id,root,at:evidence?.at,ttl:budgets.remote.ttl,value,ok:v=>kind==='access'?v.compatible:kind==='network'?v.reachable:v.cliReadable&&v.node?.versionAvailable&&v.purplemux?.versionAvailable&&(a.provider==='claude'?v.claude?.versionAvailable:v.codex?.versionAvailable),impact:kind==='network'?'認証なしHTTPの到達を確認できません（認証付きCLIとは別の確認です）':kind==='paths'?'AgentのCLI実行経路を確認できません':'接続先の認証付きCLI読取を確認できません',next:'接続担当がこのAgentの配置・経路・認証を確認してください'});
+    add({id:kind,subject:a.id,root,at:evidence?.at,ttl:budgets.remote.ttl,value,ok:v=>kind==='access'?v.compatible:kind==='network'?v.reachable:v.cliReadable&&v.node?.versionAvailable&&v.purplemux?.available&&(a.provider==='claude'?v.claude?.versionAvailable:v.codex?.versionAvailable),impact:kind==='network'?'認証なしHTTPの到達を確認できません（認証付きCLIとは別の確認です）':kind==='paths'?'AgentのCLI実行経路を確認できません':'接続先の認証付きCLI読取を確認できません',next:'接続担当がこのAgentの配置・経路・認証を確認してください'});
    }
   }
   for(const [id,{at,value}] of new Map([['storage',{}],['distribution',{}],...this.evidence.values])){
