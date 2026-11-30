@@ -49,3 +49,15 @@ test('provider change invalidates proof and mixed providers do not share CLI evi
  f.check.evidence.distribution=async()=>{};f.check.evidence.snapshot=async()=>{};for(let i=0;i<6;i++)await f.check.refresh.run(f.check.refreshJobs());await f.check.collect();assert.deepEqual(providers,['claude','codex']);assert(f.check.checks.filter(c=>c.id==='paths').every(c=>c.state==='healthy'));
  f.d.data.agents[0].provider='codex';await f.check.collect();assert.equal(f.check.checks.find(c=>c.id==='paths'&&c.subject==='a0').state,'unconfirmed');
 });
+test('cold shared-monitor connection/runtime/tracking stay visible without incident until first observation or finite deadline',async t=>{
+ const {reconcileEpisodes}=await import('../server/self-check.mjs');const f=fixture(t),a=f.d.data.agents[0];delete a.lastCheckedAt;a.agentModel.observation={connected:false,process:'unknown'};f.host.ready=false;delete f.host.lastReceived;
+ f.check.activeRuns.set('r',{id:'r',agentId:a.id,runModel:{state:{kind:'running'}}});
+ const selected=()=>f.check.checks.filter(c=>['connection','runtime','tracking'].includes(c.id));
+ await f.check.collect();assert.equal(selected().length,3);assert(selected().every(c=>c.state==='unconfirmed'&&c.refreshPending));assert.deepEqual(reconcileEpisodes({},selected(),f.now()),{});
+ f.advance(90001);delete f.host.lastReceived;await f.check.collect();assert(selected().every(c=>c.state==='unconfirmed'&&!c.refreshPending));assert(reconcileEpisodes({},selected(),f.now()).local);
+});
+test('observed disappearance and later disconnect never regain startup grace',async t=>{
+ const f=fixture(t),a=f.d.data.agents[0];f.check.activeRuns.set('r',{id:'r',agentId:a.id,runModel:{state:{kind:'running'}}});
+ f.host.ready=false;a.agentModel.observation.connected=false;await f.check.collect();assert(f.check.checks.filter(c=>['connection','runtime','tracking'].includes(c.id)).every(c=>!c.refreshPending));
+ f.host.ready=true;a.agentModel.observation={connected:true,process:'absent'};await f.check.collect();assert(f.check.checks.filter(c=>['runtime','tracking'].includes(c.id)).every(c=>c.state==='abnormal'&&!c.refreshPending));
+});

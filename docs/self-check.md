@@ -67,3 +67,5 @@ rootはhost／Agent等の原因範囲でまとめ、構成世代だけでは再�
 通常の `progress` は保存と画面更新までで、秘書の入力にはならない。診断専用仕事についてだけ、保存元許可・登録receiptが有効な正式program入力と、そのepisodeを処理したrunのreport receiptを照合する。その入力の最初のprogressを既存 `important-change` / `report:<reportID>` の会話配送へ渡す。仕事はactive、event待機は維持し、質問・完了・成果採用にはしない。秘書の通常返答が既存通知判定を通り、Project OFF等の配送抑止も既存規則を使用する。
 
 既存の未配送診断報告も同じ保存記録から対象になる（追加モデル入力や報告再送はしない）。同じ入力の追記reportは配送を増やさず、既存会話delivery IDが再起動後の重複を防ぐ。通常progress/初回待機/正常tickは対象外。秘書が稼働不能・失敗・返答未完の場合に人間への説明が完了したとは扱わない。外部通知も端末受信を保証しない。
+
+共有monitorの初観測前は、connection（lastReceivedなし）とruntime/tracking（lastCheckedAtなし、明示absent以外）も既存の起動起点90秒猶予の対象とする。未知行は表示し、診断配送だけ初観測を待つ。既観測後の切断や明示absent、90秒到来では猶予しない。再接続で期限を延長しない。
