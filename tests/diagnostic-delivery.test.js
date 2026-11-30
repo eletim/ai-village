@@ -21,3 +21,9 @@ test('delivery permission cannot be replaced by another old human or forged deli
  const {d,human,delivery,cli}=await setup(t);const source=delivery.conversationSource;delivery.conversationSource={...source,deliveryId:'unrelated'};assert.equal((await cli.execute(['order','--run',delivery.id,'--diagnostic','診断'])).ok,false);delivery.conversationSource=source;
  const c=d.conversations.record(human.conversationId),event=c.deliveries.find(e=>e.runId===delivery.id);event.humanRequestId='missing';assert.equal((await cli.execute(['order','--run',delivery.id,'--diagnostic','診断'])).ok,false);
 });
+test('completed implementation purpose and later ordinary human input do not revoke a registered diagnosis',async t=>{
+ const {d,f,first,delivery,cli}=await setup(t);const one=await cli.execute(['order','--run',delivery.id,'--diagnostic','診断運用']);assert(one.ok,one.error);const q=d.flow.root(one.result.humanRequestId),w=d.flow.work(q,one.result.workId);
+ assert.equal(d.flow.root(first.humanRequestId).requestGraph.nodes.find(w=>w.parentId===null).state.kind,'completed');
+ for(const instruction of ['ありがとう','別の話'])await d.send(f.agents[0].id,{mode:'conversation',requestId:randomUUID(),instruction});
+ assert(diagnosticPurposeValid(d,q,w));assert.equal((await cli.execute(['order','--run',delivery.id,'--diagnostic','別診断の新規登録'])).ok,false);
+});
