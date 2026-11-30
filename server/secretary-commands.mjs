@@ -96,7 +96,7 @@ export class SecretaryCommands {
  }
  async order(run,instruction,assigneeAgentId,target,diagnostic){
   const x=await this.context(run);
-  if(diagnostic&&(x.w||target||x.r.conversationSource?.scope||x.r.conversationSource?.kind!=='human'))fail('診断目的の登録は現在の人間入力を処理中の秘書だけが行います',403);
+  if(diagnostic&&(x.w||target||x.r.conversationSource?.scope||!['human','result'].includes(x.r.conversationSource?.kind)&&!deliveryOf(x.c,x.r)))fail('診断目的の登録は保存humanまたは同目的の正式結果配送を処理中の秘書だけが行います',403);
   if(x.w){if(target)fail('対象解釈は人間入力を処理中の秘書だけが行います',403);if(!assigneeAgentId)fail('orderの担当を --assignee で指定してください');return this.d.flow.delegate({humanRequestId:x.q.id,parentWorkId:x.w.id,actorRunId:run,agentId:assigneeAgentId,instruction,operationId:this.operationId(run,'order',[assigneeAgentId,instruction])});}
   if(target||x.r.conversationSource?.kind==='human'&&x.r.conversationSource.scope){if(assigneeAgentId)fail('宛先付き入力の担当は村が解決します');return this.d.conversations.input({conversationId:x.c.id,actorRunId:run,operationId:this.operationId(run,'input',[instruction,...(target?[target]:[])]),instruction,...(target?{target}:{})});}
   const operationId=this.operationId(run,'order',[instruction,...(assigneeAgentId===undefined?[]:[{assigneeAgentId}]),...(diagnostic?[{diagnostic:true}]:[])]),old=x.c.operations.find(o=>o.id===operationId);

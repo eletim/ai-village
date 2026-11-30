@@ -13,11 +13,11 @@ test('root aggregation, cache reread cannot resolve, recurrence does not consume
  let e=reconcileEpisodes({},[bad(),{...bad(),id:'runtime'}],100);assert.equal(Object.keys(e).length,1);e.host.deliveryId='old';
  const good=at=>({...bad(at),state:'healthy'});e=reconcileEpisodes(e,[good(101),{...good(101),id:'runtime'}],101);e=reconcileEpisodes(e,[good(101)],40000);assert(!e.host.resolvedAt);e=reconcileEpisodes(e,[good(40000),{...good(40000),id:'runtime'}],40000);assert(e.host.resolvedAt);e=reconcileEpisodes(e,[bad(50000)],50000);assert.equal(e.host.number,2);assert.equal(e.host.deliveryId,undefined);
 });
-async function setup(t){
+async function setup(t,{wait=true}={}){
  const f=await fixture(t,{commonRequests:true}),s=f.service,p=await s.putProject({requestId:randomUUID(),name:'診断'});for(const a of f.agents)a.projectId=p.id;await s.putProject({revision:p.revision,leaderAgentId:f.agents[2].id},p.id);
  const human=await s.send(f.agents[0].id,{mode:'conversation',instruction:'村を読取診断し報告する仕事を進めて',requestId:randomUUID()});await f.submit(human);
  const receipt=await s.conversations.job({conversationId:human.conversationId,actorRunId:human.id,operationId:randomUUID(),instruction:'村の診断・読取・報告だけ',diagnostic:true,authorization:{runId:human.id,quote:human.instruction}});
- const r=s.flow.run(receipt.runId);await s.tick();await f.submit(r);const q=s.flow.root(r.humanRequestId),w=s.flow.work(q,r.workId);const arm=run=>s.flow.selfResume({humanRequestId:q.id,workId:w.id,actorRunId:run.id,operationId:randomUUID(),expectedVersion:w.selfResume?.version||0,event:'self-check',at:null,text:'村の診断だけを確認'});await arm(r);await handle(s,r);await f.complete(r);return {...f,s,r,q,w,arm,human};
+ const r=s.flow.run(receipt.runId);await s.tick();await f.submit(r);const q=s.flow.root(r.humanRequestId),w=s.flow.work(q,r.workId);const arm=run=>s.flow.selfResume({humanRequestId:q.id,workId:w.id,actorRunId:run.id,operationId:randomUUID(),expectedVersion:w.selfResume?.version||0,event:'self-check',at:null,text:'村の診断だけを確認'});await arm(r);if(wait){await handle(s,r);await f.complete(r);}return {...f,s,r,q,w,arm,human};
 }
 test('normal means zero model starts; duplicate event has one program input and rearm retains monitoring',async t=>{
  const {s,r,q,w,arm,...f}=await setup(t);const count=f.sent.length;await s.flow.reporting.expire();assert.equal(f.sent.length,count);
@@ -63,7 +63,7 @@ test('unchanged healthy tick does not checkpoint or save village history',async 
 test('ordinary work cannot self-subscribe even when its text mentions diagnosis or claims a diagnostic flag',async t=>{
  const f=await fixture(t,{commonRequests:true}),s=f.service,r=await s.send(f.agents[2].id,{requestId:randomUUID(),instruction:'村の診断をしたい',diagnostic:true});await f.submit(r);
  await assert.rejects(s.flow.selfResume({humanRequestId:r.humanRequestId,workId:r.workId,actorRunId:r.id,operationId:randomUUID(),expectedVersion:0,event:'self-check',at:null,text:'診断'}),/診断目的の登録/);
- await assert.rejects(s.secretaryCommands.order(r.id,'診断',f.agents[3].id,undefined,true),/現在の人間入力/);
+ await assert.rejects(s.secretaryCommands.order(r.id,'診断',f.agents[3].id,undefined,true),/処理中の秘書/);
 });
 test('registered diagnosis is bound to its human source and named root assignee, not inherited by another work',async t=>{
  const {s,q,w,human}=await setup(t);const {diagnosticPurposeValid}=await import('../server/self-check-reservation.mjs');assert(diagnosticPurposeValid(s,q,w));
@@ -75,4 +75,18 @@ test('normal secretary CLI explicitly registers diagnosis without changing ordin
  const argv=['order','--run',human.id,'--diagnostic','村の読取調査を登録'];const first=await cli.execute(argv);assert.equal(first.ok,true,first.error);const again=await cli.execute(argv);assert.deepEqual(again.result,first.result);
  const r=s.flow.run(first.result.runId),q=s.flow.root(r.humanRequestId),w=s.flow.work(q,r.workId);assert.equal(w.metadata.diagnosticPurpose.humanRunId,human.id);
  const ordinary=await cli.execute(['order','--run',human.id,'通常の調査']);assert.equal(ordinary.ok,true,ordinary.error);const or=s.flow.run(ordinary.result.runId);assert.equal(s.flow.work(s.flow.root(or.humanRequestId),or.workId).metadata?.diagnosticPurpose,undefined);
+});
+test('ordinary human conversation preserves waiting, incident delivery and rearm; receipt tampering rejects',async t=>{
+ const {s,q,w,arm,...f}=await setup(t);
+ for(const instruction of ['ありがとう','別の話'])await s.send(f.agents[0].id,{mode:'conversation',requestId:randomUUID(),instruction});
+ await reconcileDiagnosticReservation(s,q,w,[bad()],Date.now());assert.equal(w.inbox.filter(i=>i.diagnostic).length,1);await s.tick();const r=s.flow.run(w.currentRunId);await f.submit(r);assert(diagnosticInputsIntact(s,r));await arm(r);await handle(s,r);await f.complete(r);assert.equal(w.selfResume.current.status,'scheduled');
+ const c=s.conversations.record(q.conversationId),receipt=c.operations.find(o=>o.receipt?.humanRequestId===q.id);receipt.payload=JSON.stringify({...JSON.parse(receipt.payload),input:{diagnostic:false}});const {diagnosticPurposeValid}=await import('../server/self-check-reservation.mjs');assert(!diagnosticPurposeValid(s,q,w));
+});
+test('formal reservation cancellation prevents firing',async t=>{
+ const {s,r,q,w,...f}=await setup(t,{wait:false});await s.flow.selfResume({humanRequestId:q.id,workId:w.id,actorRunId:r.id,operationId:randomUUID(),expectedVersion:w.selfResume.version,at:null});await handle(s,r);await f.complete(r);await reconcileDiagnosticReservation(s,q,w,[bad()],Date.now());assert.equal(w.inbox.filter(i=>i.diagnostic).length,0);
+});
+for(const queued of [false,true])test('formal diagnostic withdrawal rejects '+(queued?'queued acceptance':'firing'),async t=>{
+ const {s,q,w,human}=await setup(t);if(queued)await reconcileDiagnosticReservation(s,q,w,[bad()],Date.now());
+ await s.conversations.withdraw({conversationId:q.conversationId,actorRunId:human.id,operationId:randomUUID(),humanRequestId:q.id,instruction:'診断運用を停止',authorization:{runId:human.id,quote:human.instruction}});
+ if(queued){const i=w.inbox.find(i=>i.diagnostic);assert(!diagnosticInputsIntact(s,{humanRequestId:q.id,workId:w.id,inboxBatch:[i.id]}));}else{await reconcileDiagnosticReservation(s,q,w,[bad()],Date.now());assert.equal(w.inbox.filter(i=>i.diagnostic).length,0);}
 });
