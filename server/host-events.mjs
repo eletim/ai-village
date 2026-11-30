@@ -26,7 +26,7 @@ export class HostEvents extends EventEmitter {
     const line=buffer.slice(0,split);buffer=buffer.slice(split+1);let event;try{event=JSON.parse(line);}catch{return disconnected();}
     if(event.seq!==this.seq+1)return disconnected();this.seq=event.seq;this.lastReceived=Date.now();
     if(event.type==='ready'){
-     if(event.protocol!==1)return disconnected();this.ready=true;this.attempt=0;clearTimeout(this.startTimer);this.emit('ready');
+     if(event.protocol!==1)return disconnected();this.ready=true;this.generation=randomUUID();this.attempt=0;clearTimeout(this.startTimer);this.emit('ready');
      this.heartbeat=setInterval(()=>{if(Date.now()-this.lastReceived>90000)return disconnected();this.send({type:'ping'});},30000);this.heartbeat.unref();
     }else if(event.type==='response'){
      const pending=this.pending.get(event.id);if(pending){this.pending.delete(event.id);clearTimeout(pending.timer);event.error?pending.reject(Error(event.error)):pending.resolve(event.output);this.flush();}
@@ -38,16 +38,27 @@ export class HostEvents extends EventEmitter {
  }
  send(message){if(this.child?.stdin.writable){if(this.child.stdin.writableLength>4000000){this.child.kill();return;}this.child.stdin.write(JSON.stringify(message)+'\n');}}
  execute(args){return this.request('command',{args:args[0]==='purplemux'&&this.connection.connectionType==='local'?[this.localBin,...args.slice(1)]:args});}
+ executeRead(args,{signal}={}){
+  if([...this.pending.values(),...this.waiting].some(p=>p.diagnostic))return Promise.reject(Error('この接続先の検査は処理中です'));
+  return this.request('command',{args:args[0]==='purplemux'&&this.connection.connectionType==='local'?[this.localBin,...args.slice(1)]:args,diagnostic:true,budgetSeconds:8},{signal});
+ }
  async inspect(a){return JSON.parse(await this.request('watch-process',{agentId:a.id,sessionName:a.sessionName}));}
- request(type,fields){
+ request(type,fields,{signal}={}){
   if(!this.ready)return Promise.reject(Error('変更通知の接続待ちです'));
-  return new Promise((resolve,reject)=>{this.waiting.push({type,fields,resolve,reject});this.flush();});
+  return new Promise((resolve,reject)=>{
+   const item={type,fields,diagnostic:fields.diagnostic,resolve,reject};
+   const cancel=()=>{if(item.id)this.send({type:'cancel-diagnostic',id:item.id});else this.waiting=this.waiting.filter(x=>x!==item);reject(Error('検査を中止しました'));};
+   if(signal?.aborted){cancel();return;}
+   signal?.addEventListener('abort',cancel,{once:true});
+   item.resolve=v=>{signal?.removeEventListener('abort',cancel);resolve(v);};item.reject=e=>{signal?.removeEventListener('abort',cancel);reject(e);};
+   this.waiting.push(item);this.flush();
+  });
  }
  flush(){
   while(this.ready&&!this.closed&&this.pending.size<2&&this.waiting.length){
-   const {type,fields,resolve,reject}=this.waiting.shift(),id=randomUUID();
-   const timer=setTimeout(()=>{this.pending.delete(id);reject(Error('ホスト処理の応答期限を超過しました'));this.child?.kill();},70000);timer.unref();
-   this.pending.set(id,{resolve,reject,timer});this.send({type,id,...fields});
+   const item=this.waiting.shift(),{type,fields,resolve,reject}=item,id=randomUUID();item.id=id;
+   const timer=setTimeout(()=>{reject(Error('ホスト処理の応答期限を超過しました'));if(fields.diagnostic)this.send({type:'cancel-diagnostic',id});else{this.pending.delete(id);this.child?.kill();}},fields.diagnostic?10000:70000);timer.unref();
+   this.pending.set(id,{resolve,reject,timer,diagnostic:fields.diagnostic});this.send({type,id,...fields});
   }
  }
 

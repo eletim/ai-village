@@ -20,7 +20,7 @@ export class VillageNotifier {
       const url = new URL(environment.VILLAGE_OFFICE_URL);
       if (['http:','https:'].includes(url.protocol) && !url.username && !url.password && /^\/(office|agents)\/?$/.test(url.pathname) && !url.hash) {url.pathname='/agents';this.officeUrl = url.href;}
     } catch { /* A missing/invalid destination must not break the village. */ }
-    this.seen = new Set(); this.queue = Promise.resolve(); this.latest = null; this.journalAvailable = true;
+    this.diagnosticPending=new Map();this.seen = new Set(); this.queue = Promise.resolve(); this.latest = null; this.journalAvailable = true;
   }
   async init() {
     try {const settings=JSON.parse(await readFile(resolve(this.dir,'notification-settings.json'),'utf8'));if(typeof settings.enabled!=='boolean')throw Error('Invalid notification settings');const parsed=destinationPatch(settings);this.enabled=parsed.enabled;this.destination={...(parsed.server?{server:parsed.server}:{}),...(parsed.topic?{topic:parsed.topic}:{})};}catch(error){if(error.code!=='ENOENT')this.enabled=false;}
@@ -28,7 +28,7 @@ export class VillageNotifier {
       await mkdir(this.dir,{recursive:true});
       for (const line of (await readFile(resolve(this.dir,'notifications.jsonl'),'utf8')).split('\n').filter(Boolean)) {
         // A partial trailing record after a crash is not grounds to replay history.
-        try { const entry=JSON.parse(line); this.seen.add(entry.messageId); this.latest=entry; } catch {}
+        try { const entry=JSON.parse(line); this.seen.add(entry.messageId); this.latest=entry;this.observeDiagnostic(entry); } catch {}
       }
     } catch(error) {
       if(error.code!=='ENOENT') {
@@ -54,9 +54,11 @@ export class VillageNotifier {
     return { enabled:this.enabled, destination:{...this.destination}, destinationSource:Object.keys(this.destination).length?'village-override':'notify-cli', destinationConfigured:!!this.officeUrl, journalAvailable:this.journalAvailable,
       latest:this.latest?{status:this.latest.status,delivered:this.latest.delivered,reason:this.latest.reason}:null, deliveryMeaning:'notify CLI exit 0 means server accepted; device receipt/click is not confirmed' };
   }
+  observeDiagnostic(entry){if(entry.status==='attempting')this.diagnosticPending.set(entry.messageId,Date.parse(entry.at));else this.diagnosticPending.delete(entry.messageId);}
+  diagnosticStatus(){return {count:this.diagnosticPending.size,oldest:this.diagnosticPending.size?Math.min(...this.diagnosticPending.values()):null};}
   async record(entry) {
     await appendFile(resolve(this.dir,'notifications.jsonl'),JSON.stringify(entry)+'\n',{mode:0o600});
-    this.latest=entry;
+    this.latest=entry;this.observeDiagnostic(entry);
   }
   // Journal a deliberate non-delivery so it can be explained later. Nothing is sent and the
   // message ID is consumed, so a later enqueue of the same ID cannot turn it into a send.
@@ -72,7 +74,7 @@ export class VillageNotifier {
   enqueue(message) {
     if(!this.journalAvailable)return Promise.resolve({status:'notification_journal_unavailable',delivered:false});
     if(message.role!=='assistant' || this.seen.has(message.id))return Promise.resolve({status:'duplicate_or_internal',delivered:false});
-    this.seen.add(message.id);
+    this.seen.add(message.id);this.diagnosticPending.set(message.id,Date.now());
     const task=this.queue.catch(()=>{}).then(async()=>{
       let clickUrl=this.officeUrl;
       if(message.agentId){

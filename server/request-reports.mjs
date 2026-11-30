@@ -53,7 +53,7 @@ export class RequestReports {
  pending(requests=this.flow.requests){return requests.filter(q=>!q.integrity).flatMap(q=>q.requestGraph.nodes.flatMap(w=>{
   const s=w.metadata.reporting;
   if(w.planned||w.state.kind!=='active')return [];
-  const reservation=w.selfResume,extra=reservation?.current?.status==='scheduled'?[{q,w,kind:'resume',at:Date.parse(reservation.current.at),version:reservation.version}]:[];
+  const reservation=w.selfResume,extra=reservation?.current?.status==='scheduled'&&!reservation.current.event?[{q,w,kind:'resume',at:Date.parse(reservation.current.at),version:reservation.version}]:[];
   if(!s)return extra;
   return extra.concat(['report','completion'].flatMap(kind=>s[kind+'At']&&!s.expired?.[kind]&&!(kind==='report'&&s.reportReceivedAt)?[{q,w,kind,at:Date.parse(s[kind+'At']),version:s.version}]:[]));
  }));}

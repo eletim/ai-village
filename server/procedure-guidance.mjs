@@ -1,3 +1,4 @@
+import {isDiagnosticRun} from './self-check-reservation.mjs';
 import {randomUUID} from 'node:crypto';
 import {agentActions} from './agent-rules.mjs';
 import {dependencies,resolved,waitingForConversation} from './state/requests.ts';
@@ -21,9 +22,9 @@ export function updateProcedureGuidance(flow,q){
    // that batch, but never dispatch a delayed guide for an exhausted original.
    const undispatched=!i.attempts.some(id=>flow.run(id)?.runModel.facts.some(f=>f.type==='dispatch'));
    const exhausted=undispatched&&m.inputs.some(id=>{const x=w.inbox.find(x=>x.id===id);return x&&pending(x)&&x.attempts.length>=2&&!(r?.runModel.state.kind==='queued'&&i.attempts.includes(r.id)&&x.attempts.includes(r.id));});
-   if(w.state.kind!=='active'||!remaining&&!finishPending||confirmed&&i.attempts.includes(r.id)||exhausted){i.retiredBy='procedure-guidance-finished';changed=true;}
+   if(isDiagnosticRun(flow.d,r)||w.state.kind!=='active'||!remaining&&!finishPending||confirmed&&i.attempts.includes(r.id)||exhausted){i.retiredBy='procedure-guidance-finished';changed=true;}
   }
-  if(w.state.kind!=='active'||!w.inbox||!normal(r)||r.runModel.phase!=='work'||w.invalidatedRuns.includes(r.id)||w.selfResume?.current?.status==='scheduled')continue;
+  if(isDiagnosticRun(flow.d,r)||w.state.kind!=='active'||!w.inbox||!normal(r)||r.runModel.phase!=='work'||w.invalidatedRuns.includes(r.id)||w.selfResume?.current?.status==='scheduled')continue;
   const children=dependencies(q.requestGraph,w).filter(c=>!c.replacementId&&!(c.planned&&c.state.kind==='withdrawn'));
   if(children.some(c=>c.state.kind==='active'||c.planned))continue;
   const m=missingProcedure(q,w,r);if(!m.inputs.length&&!m.finish)continue;

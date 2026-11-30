@@ -11,6 +11,7 @@ const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});}
 const RUN=/^[0-9a-f-]{36}$/;
 export const SECRETARY_COMMANDS_HELP=[
  'village order --run RUN [--assignee AGENT_ID | --target JSON] "指示文"：同じProjectの担当へ仕事を依頼する。秘書は省略時Projectリーダー、仕事担当は直属の子仕事を作る。宛先付き人間入力では保存された対象へ送る。',
+ 'order --diagnostic は村の診断・読取・報告だけの通常仕事を登録する。現在の人間入力を処理する秘書が意味と元許可を確認し指定し、担当は selfResume event:self-check を登録できる。一般仕事や子仕事からの自己昇格は不可。',
  'village followup --run RUN [PURPOSE] "指示文"：同じ目的の仕事に追加指示・差し戻しをする（結果配送回は届いた仕事、対象が1つなら PURPOSE は省略可）。',
  'village accept --run RUN [PURPOSE] "理由"：届いた担当の結果を確かめて採用する。人間への達成報告は秘書が判断する。',
  'village ask --run RUN [PURPOSE] "質問"：届いた結果について、人間にしか決められないことを人間へ質問する。',
@@ -93,12 +94,13 @@ export class SecretaryCommands {
   if(found.length!==1)fail(found.length?'目的IDが複数に一致します。もっと長く指定してください。':'その目的IDはこの会話にありません。village status で確認してください。',found.length?400:404);
   return found[0].id;
  }
- async order(run,instruction,assigneeAgentId,target){
+ async order(run,instruction,assigneeAgentId,target,diagnostic){
   const x=await this.context(run);
+  if(diagnostic&&(x.w||target||x.r.conversationSource?.scope||x.r.conversationSource?.kind!=='human'))fail('診断目的の登録は現在の人間入力を処理中の秘書だけが行います',403);
   if(x.w){if(target)fail('対象解釈は人間入力を処理中の秘書だけが行います',403);if(!assigneeAgentId)fail('orderの担当を --assignee で指定してください');return this.d.flow.delegate({humanRequestId:x.q.id,parentWorkId:x.w.id,actorRunId:run,agentId:assigneeAgentId,instruction,operationId:this.operationId(run,'order',[assigneeAgentId,instruction])});}
   if(target||x.r.conversationSource?.kind==='human'&&x.r.conversationSource.scope){if(assigneeAgentId)fail('宛先付き入力の担当は村が解決します');return this.d.conversations.input({conversationId:x.c.id,actorRunId:run,operationId:this.operationId(run,'input',[instruction,...(target?[target]:[])]),instruction,...(target?{target}:{})});}
-  const operationId=this.operationId(run,'order',assigneeAgentId===undefined?[instruction]:[instruction,{assigneeAgentId}]),old=x.c.operations.find(o=>o.id===operationId);
-  return this.d.conversations.job(old?JSON.parse(old.payload).input:{conversationId:x.c.id,actorRunId:run,operationId,instruction,...(assigneeAgentId===undefined?{}:{assigneeAgentId}),authorization:this.authorization(x)}).catch(e=>guide(e,'order'));
+  const operationId=this.operationId(run,'order',[instruction,...(assigneeAgentId===undefined?[]:[{assigneeAgentId}]),...(diagnostic?[{diagnostic:true}]:[])]),old=x.c.operations.find(o=>o.id===operationId);
+  return this.d.conversations.job(old?JSON.parse(old.payload).input:{conversationId:x.c.id,actorRunId:run,operationId,instruction,...(assigneeAgentId===undefined?{}:{assigneeAgentId}),authorization:this.authorization(x),...(diagnostic?{diagnostic:true}:{})}).catch(e=>guide(e,'order'));
  }
  async followup(run,purpose,instruction){
   const x=await this.context(run);

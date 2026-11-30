@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import queue
+import signal
 from concurrent.futures import ThreadPoolExecutor
 
 write_lock = threading.Lock()
@@ -83,26 +84,83 @@ for path in roots[-1].glob('*/layout.json'):
 if not hasattr(os, 'pidfd_open'):
     raise RuntimeError('Linux pidfd support is required')
 
+diagnostic_children = {}
+diagnostic_cancelled = set()
+diagnostic_pending = set()
+diagnostic_lock = threading.Lock()
 def execute(message):
     try:
         args = message['args']
         if not isinstance(args, list) or not args or not all(isinstance(a, str) for a in args):
             raise ValueError('argv required')
-        result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, text=True)
+        if message.get('diagnostic'):
+            key = message['id']
+            with diagnostic_lock:
+                if key in diagnostic_cancelled:
+                    diagnostic_cancelled.discard(key)
+                    raise ValueError('diagnostic cancelled')
+                child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                diagnostic_children[key] = child
+            try:
+                stdout, stderr = child.communicate(timeout=min(8, max(1, message.get('budgetSeconds', 8))))
+                result = subprocess.CompletedProcess(args, child.returncode, stdout, stderr)
+            finally:
+                with diagnostic_lock:
+                    diagnostic_children.pop(key, None)
+                    diagnostic_cancelled.discard(key)
+                # The parent may have exited while descendants still own pipes.
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                child.communicate(timeout=2)
+        else:
+            result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, text=True)
         if len(result.stdout) > 16000000:
             raise ValueError('command output limit')
         emit({'type': 'response', 'id': message['id'], 'output': result.stdout,
               'error': None if result.returncode == 0 else (result.stderr[-2000:] or 'command failed')})
     except Exception as error:
         emit({'type': 'response', 'id': message.get('id'), 'error': str(error)})
+    finally:
+        if message.get('diagnostic'):
+            with diagnostic_lock:
+                diagnostic_pending.discard(message.get('id'))
+                diagnostic_cancelled.discard(message.get('id'))
 
+def shutdown_diagnostics(*_):
+    # Monitor termination must not orphan the commands it created for diagnosis.
+    with diagnostic_lock:
+        for child in diagnostic_children.values():
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    os._exit(0)
+
+signal.signal(signal.SIGTERM, shutdown_diagnostics)
+signal.signal(signal.SIGHUP, shutdown_diagnostics)
 pool = ThreadPoolExecutor(max_workers=2)
 def receive():
     for line in sys.stdin:
         try:
             message = json.loads(line)
             if message.get('type') == 'command':
+                if message.get('diagnostic'):
+                    with diagnostic_lock:
+                        diagnostic_pending.add(message.get('id'))
                 pool.submit(execute, message)
+            elif message.get('type') == 'cancel-diagnostic':
+                with diagnostic_lock:
+                    key = message.get('id')
+                    if key in diagnostic_pending:
+                        diagnostic_cancelled.add(key)
+                    child = diagnostic_children.get(key)
+                    if child:
+                        try:
+                            os.killpg(child.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
             elif message.get('type') == 'ping':
                 emit({'type': 'pong'})
             elif message.get('type') == 'watch-process':
@@ -110,7 +168,7 @@ def receive():
                 os.write(control_write, b'1')
         except Exception as error:
             emit({'type': 'error', 'error': str(error)})
-    os._exit(0)
+    shutdown_diagnostics()
 
 threading.Thread(target=receive, daemon=True).start()
 emit({'type': 'ready', 'protocol': 1})
