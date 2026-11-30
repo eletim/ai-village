@@ -44,6 +44,33 @@ test('same Agent replacement uses real installer, archives old runtime and prese
  assert.match(readFileSync(join(dir,'.purplemux/workspaces/ws-candidate/codex-prompt.md'),'utf8'),/ai-village-instructions/);
  const re=await restart();assert.deepEqual(await re.adoptRuntime(a.id,x),receipt);assert.equal(calls.filter(c=>c[1]==='create').length,1);
 });
+test('same Agent replacement keeps closed historical unconfirmed runs without replay',async t=>{
+ const {s,a,x,queued}=await setup(t);
+ for(const state of ['resolved','superseded'])s.data.runs.push({...structuredClone(queued),id:randomUUID(),...(state==='resolved'?{unknownResolvedAt:'2026-11-10T00:00:00Z'}:{}),runModel:{...structuredClone(queued.runModel),state:{kind:'ended',outcome:'unconfirmed',reason:'historical'},...(state==='superseded'?{supersededBy:queued.id}:{})}});
+ const before=s.data.runs.length;
+ const receipt=await s.adoptRuntime(a.id,x);
+ assert.equal(receipt.agentId,a.id);assert.equal(s.data.runs.length,before);
+});
+test('same Agent replacement retains an unconfirmed run in withdrawn work',async t=>{
+ const {s,a,x,queued}=await setup(t);
+ queued.runModel={...queued.runModel,state:{kind:'ended',outcome:'unconfirmed',reason:'turn-ended-without-marker'}};
+ s.flow.root(queued.humanRequestId).requestGraph.nodes.find(w=>w.id===queued.workId).state={kind:'withdrawn',reason:'human-withdrawn'};
+ const receipt=await s.adoptRuntime(a.id,x);
+ assert.equal(receipt.agentId,a.id);assert.equal(queued.runModel.state.outcome,'unconfirmed');
+});
+test('same Agent replacement uses the existing Codex tab path on older PurpleMux',async t=>{
+ const {s,a,x,calls}=await setup(t);
+ const original=s.pmux;
+ s.pmux=async(agent,...args)=>{
+  if(args[1]==='capabilities')throw Error('unknown tab command: capabilities');
+  if(args[1]==='create'&&args[0]==='tab'){calls.push(args);return {tabId:'codex-candidate',workspaceId:'ws-candidate'};}
+  if(args[1]==='list'&&agent.workspaceId==='ws-candidate')return {tabs:[{workspaceId:'ws-candidate',tabId:'codex-candidate',sessionName:'candidate-codex',agentProviderId:'codex'}]};
+  return original(agent,...args);
+ };
+ const receipt=await s.adoptRuntime(a.id,x);
+ assert.equal(receipt.agentId,a.id);assert.equal(a.tabId,'codex-candidate');assert.equal(a.initialInput,undefined);
+ assert.equal(calls.filter(c=>c[0]==='tab'&&c[1]==='create').length,1);
+});
 for(const failure of ['intent','records','remaining','unconfirmed','running','remote','tab','changed proof'])test('same Agent preparation refuses '+failure+' before creation',async t=>{
  const {s,a,x,queued,calls}=await setup(t),old=a.workspaceId;
  if(failure==='intent')a.agentModel.intent=null;

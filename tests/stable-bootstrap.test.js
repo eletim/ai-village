@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
+import {resolve} from 'node:path';
 import {AgentRules} from '../server/agent-rules.mjs';
 import {VillageOperations} from '../server/operations.mjs';
 import {RequestFlow} from '../server/requests.mjs';
@@ -17,6 +18,16 @@ test('specification update and service restart preserve the stable installed boo
  const after=JSON.parse(text.split('<ai-village-request>')[1].split('</ai-village-request>')[0]);assert.notEqual(after.rulesRevision,before.rulesRevision);assert(!text.includes('Updated operation detail'));assert(!text.includes('requests finish JSON'));
  await f.submit(next);await finish(s,next);await f.complete(next);
  const ops=new VillageOperations({dir:f.options.dir},null,{direct:s});assert.equal((await ops.execute(['rules','get','work'])).result.revision,after.rulesRevision);assert.equal((await ops.execute(['rules','get','unknown'])).ok,false);
+});
+test('checkout path compatibility requires an exact installed startup hash',async t=>{
+ const f=await fixture(t),s=f.service,a=f.agents[0],current=s.startupInstructions(a);
+ const currentPath=JSON.stringify(resolve('scripts/village.mjs'));
+ const previous=current.replace(currentPath,JSON.stringify(resolve('..','ai-village','scripts/village.mjs')));
+ assert.notEqual(previous,current);
+ a.inputEnvelope.hash=createHash('sha256').update(previous).digest('hex');
+ assert.equal(s.startupInstructions(a),previous);
+ a.inputEnvelope.hash='unknown-hash';
+ assert.equal(s.startupInstructions(a),current);
 });
 test('legacy mode stops new dispatch, diagnostics are read-only, and explicit transfer preserves request and input IDs',async t=>{
  const f=await fixture(t),s=f.service,a=f.agents[0],target=f.agents[1];a.inputEnvelope={mode:'legacy',reason:'request-rules-updated'};

@@ -13,14 +13,16 @@ export function conversationRunOwner(data,c,r){
  if(!c||!r||r.conversationId!==c.id)return false;
  if(r.agentId===c.agentId)return true;
  try{
-  if(r.runModel.phase!=='conversation'||r.runModel.state.kind!=='ended')return false;
+  // 'cancelled' is as terminal as 'ended': the run was never dispatched and carries no output.
+  // Both are safe to inherit; only an in-flight run must never change hands.
+  if(r.runModel.phase!=='conversation'||!['ended','cancelled'].includes(r.runModel.state.kind))return false;
   const history=c.handoverHistory||[],start=history.findIndex(h=>h.fromAgentId===r.agentId&&h.historicalRunIds.includes(r.id));
   if(start<0)return false;
   let owner=r.agentId;const seen=new Set([owner]);
   for(const h of history.slice(start)){
    const receipt=handover(data,owner,c.projectId),pc=receipt?.plan.conversations.find(p=>p.id===c.id);
    if(h.fromAgentId!==owner||seen.has(h.toAgentId)||!receipt||receipt.operationId!==h.operationId||receipt.at!==h.at||receipt.targetAgentId!==h.toAgentId||!pc||pc.sequence<r.conversationSequence||!h.historicalRunIds.includes(r.id))return false;
-   if(owner===r.agentId&&!receipt.plan.runs.some(p=>p.id===r.id&&p.state.kind==='ended'))return false;
+   if(owner===r.agentId&&!receipt.plan.runs.some(p=>p.id===r.id&&['ended','cancelled'].includes(p.state.kind)))return false;
    owner=h.toAgentId;seen.add(owner);
   }
   return owner===c.agentId;
