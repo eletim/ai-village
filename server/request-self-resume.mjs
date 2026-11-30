@@ -1,4 +1,4 @@
-import {diagnosticBinding,diagnosticInputsIntact} from './self-check-reservation.mjs';
+import {diagnosticBinding,diagnosticInputsIntact,diagnosticPurposeValid} from './self-check-reservation.mjs';
 import {randomUUID} from 'node:crypto';
 import {deadline} from './request-reports.mjs';
 import {closeSelfResume} from './state/self-resume.ts';
@@ -19,6 +19,7 @@ export async function selfResume(flow,x){return flow.d.locked('request-graph',()
  if(!Number.isInteger(x.expectedVersion)||x.expectedVersion!==s.version)fail('予約versionが変わっています。requests getで再確認してください');
  if(x.at!==null||x.event==='self-check'){
   if(x.event&&x.event!=='self-check')fail('未知の予約条件です');
+  if(x.event==='self-check'&&!diagnosticPurposeValid(flow.d,q,w))fail('この仕事には人間入力に基づく診断目的の登録がありません');
   if(x.event==='self-check'&&flow.d.data.requests.some(other=>other.requestGraph?.nodes.some(n=>n.id!==w.id&&n.state.kind==='active'&&n.selfResume?.diagnostics&&['scheduled','delivered'].includes(n.selfResume.current?.status))))fail('村の診断待機仕事は一つです。現在の担当を確認してください');
   if(w.declarations.some(d=>d.runId===r.id&&!d.invalidated))fail('finish申告後には予約できません。待機する回はrespondを使ってください');
   const at=x.event==='self-check'?new Date(flow.reporting.clock()).toISOString():deadline(x.at);if(!at||(x.event!=='self-check'&&Date.parse(at)<=flow.reporting.clock()))fail('未来のタイムゾーン付き日時を指定してください');

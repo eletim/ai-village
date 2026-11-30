@@ -15,7 +15,7 @@ PR191の旧Pmux起動fallback、二つのローカルパスに限定するstartu
 | A | CLI/serverの必要機能不足 | 初回起動／profile入口で拒否、接続管理担当が更新 | 欠落・未知・取得不能の純粋判定。全遠隔構成の実測は別 |
 | B | runtime交換候補がunknown | 保存候補を警告、管理担当が通常照合 | 自動作成・採用なし。候補の全所有照合を今回再実装しない |
 | C | 起動契約と現在生成される契約のhash差 | 配置担当へ表示。起動済みpromptを書換えない | startup-v2・参照配置を検査。特定二パス例外なし |
-| D | 現sessionと履歴sessionの混同 | `self-check history RUN_ID` は明示的な旧履歴読取。current runtimeを変更しない | 接続不能はavailable:false。旧履歴の全環境実測は未実施 |
+| D | 現sessionと履歴sessionの混同 | `self-check history RUN_ID` は明示的な旧履歴読取。current runtimeを変更しない。現在ID欠落＋旧追跡は未確認、正当な初回未発行は対象外 | 接続不能はavailable:false。旧履歴の全環境実測は未実施 |
 | E | 停止後も未終了tracking／後継参照不整合 | active索引と実体・直接後継参照の検査。仕事担当へ | 同turn全履歴の自動収束、循環全件検査はしない |
 | F | 引継ぎreceipt／所有参照不整合 | snapshotでreceipt hash、元／先Agent、operation参照を検査 | cancelled等の全owner意味判定の代替ではない。旧履歴修正なし |
 | G | 終端Agentにstop遷移を再適用すると削除できない | 純粋なstop適格条件を共用。削除時は終端でも新しい所有証拠を取る | 終端・不達・既存削除試験。診断から停止／削除しない |
@@ -31,20 +31,22 @@ PR191の旧Pmux起動fallback、二つのローカルパスに限定するstartu
 
 - 一つの30秒timer、重複tickはsingle-flight。既存Agent／active run観測を使う。8件または4msごとにevent loopへyieldする（100ms連続占有を許さない）。4000Agent模擬観測で1001回yieldを確認。実規模・低速ホストの費用は反映後の別観測。
 - 正常・無変更tickは保存／全村checkpointなし。診断episodeの変化時だけ既存request transactionを使う。未解決の消えたqueue等は最大128件のindexed SQLite readで再観測する。全履歴の定期走査はしない。
-- 包括probeは起動・接続ready・明示再検査、全体single-flight、同時2host／host内1、全体30秒で中断。同hostの設定群を順次確認。上限内に取得しなかった項目は未確認であり正常ではない。
+- 起動・ready・手動・定期更新は同じ巡回器を使う。単一timerの各回で期限到来分から最大2件／host内1件、未取得と残件は巡回位置を繰り越す。進行中のready／構成変更も次回巡回へ残し、旧世代結果を捨てる。30秒は一回の協調中断予算で、全hostを30秒以内に確認できるという保証ではない。
+- 能力／認証CLI／経路／HTTPは有効5分・更新4分、配布fingerprintは有効1時間・更新30分、snapshotは有効1日・更新6時間。失敗再観測は最短1分、上記同時数制限を共有。期限切れと未取得は未確認。初回巡回5分以内と期限直後60秒の更新待ちは表示するが調査発火を保留し、長引く未確認は隠さない。修復後も自動巡回で新時刻の二観測を要求し、同じcacheの再読取では解決しない。
+- 配布検査は5000file・合計64MiB・単一16MiBを上限に通常fileを読み、signalを伝播する。上限超過や中断は未確認。Nodeのreaddir/statそのもののOS停止は中断できず、厳密30秒の終了は保証しない。停止中に別batchを重ねない。
 - probeは共有HostEventsの診断readを使い、8秒で今回の子process groupのみ停止。caller abort／待機中cancel／親終了後のpipe保持を検証。共有monitorや別Agentをkillしない。JavaScript側期限後も返答／切断までslotを保持し、追加probeを積み上げない。
 - SQLite検査はRO sourceのonline backupを一時snapshotに作り、別processで最大30秒・256MiB。事前にDB+WALの3倍か64MiB以上の空きを要求し、timeout／abort時にworkerをkillして一時fileを削除。source/assetの非同期読取はモデルを使わない。snapshotの条件は大容量での完成を保証しない。
 - pauseは保存設定一つ。定期診断・包括probe・新しい調査claimを止める。既存実行中の仕事や共有monitorは停止しない。健康情報読取は可能。再開は通常の再検査で、episodeをリセットしない。
 
 ## 通常仕事による異常調査
 
-秘書が元の許可に基づいて適格担当へ診断専用の通常仕事を依頼する。担当の実runが既存 `selfResume` に `event:"self-check"` を登録し、respondして実行を終える。仕事はactiveなイベント待ちであり、完了を偽装しない。定期正常時のモデル起動は0。
+現在の保存human会話を処理中の登録秘書が、元指示の意味と許可を確認し、通常の `order --diagnostic` で適格担当へ診断・読取・報告だけの仕事を登録する。既存root metadataに元human／原文hash／許可引用／担当を保存する。一般仕事、子仕事、Agent由来本文からの自己購読は禁止。hashは改変検知であり診断許可の意味証明ではない。対象解釈の責任は秘書にある。人間に追加チェック画面は出さない。担当の実runが既存 `selfResume` に `event:"self-check"` を登録し、respondして実行を終える。仕事はactiveなイベント待ちであり、完了を偽装しない。定期正常時のモデル起動は0。
 
 発火条件は、元依頼・祖先取消・担当・実在元runの許可参照が有効、現在予約がscheduled、前runが正常終端、未配送episodeあり、時間上限内。既存inboxへprogram由来の観測入力を置き、同じtransactionでepisode claimと予約deliveryを保存する。人間入力にはしない。受付／派生操作でも元bindingを再照合する。通知や別schedulerを増やさない。
 
 診断入力から村APIで許される変更は自身の報告、再待機、respond／finishだけ。依頼拡張、他の仕事への変更、成果採用等を拒否する。これは村API境界の制限であり、モデルCLIにOS全権を与える／OSコマンドをsandbox化する仕組みではない。元の診断・読取・報告許可は担当も守る必要がある。
 
-担当は報告後に再armしてrespondする。再armなしのrespondは説明して拒否し、finishは監視終了を表す。予約取消・元許可撤回・担当変更・仕事取消で失効する。担当交代時は新担当の実runが通常の予約を再登録する。応答不明・失敗・手続き漏れから自動再送／再帰起動しない。最大1attemptで停止し、UIに調査・報告待ちとして残す。
+担当は報告後に再armしてrespondする。再armなしのrespondは説明して拒否し、finishは監視終了を表す。予約取消・元許可撤回・担当変更・仕事取消で失効する。担当変更では元登録が失効する。新担当が勝手に再armできず、秘書が保存humanの許可を確認して診断専用の通常仕事を明示登録する必要がある。応答不明・失敗・手続き漏れから自動再送／再帰起動しない。最大1attemptで停止し、UIに調査・報告待ちとして残す。
 
 一つの診断仕事だけを登録可。同時調査1、最大4回/時、1未解決episode1回。調査中の別異常は同じ仕事の証拠に保留し、未配送をclaimしない。1配送は最大32root、保存未解決は最大128root。超過項目は健康情報に残り、先に解決した枠から再検討する。観測画面の返却は最大256件（問題優先）。上限を超える全問題を一画面／一runで保証しない。
 

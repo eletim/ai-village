@@ -1,10 +1,15 @@
+import {accepted} from './run-lifecycle.mjs';
 import {createHash} from 'node:crypto';
 import {applyGraph} from './unified-requests.mjs';
 import {reconcileEpisodes} from './self-check.mjs';
-const digest=q=>createHash('sha256').update(JSON.stringify([q.instruction,q.requestedBy,q.purposeId])).digest('hex');
+const digest=q=>createHash('sha256').update(JSON.stringify([q.instruction,q.requestedBy,q.purposeId,q.requestGraph?.nodes[0]?.metadata?.diagnosticPurpose])).digest('hex');
+export function diagnosticPurposeValid(d,q,w){
+ const g=w?.metadata?.diagnosticPurpose,source=g&&d.flow.run(g.humanRunId);
+ return !!g&&g.kind==='village-read-report'&&w.parentId===null&&g.assignee===w.assignee&&q.conversationId===source?.conversationId&&source?.conversationSource?.kind==='human'&&q.requestedBy?.actorRunId===source.id&&q.requestedBy?.authorization?.runId===source.id&&q.requestedBy.authorization.quote===g.quote&&source.instruction.includes(g.quote)&&accepted(source)&&q.requestedBy.agentId===source.agentId&&g.sourceHash===createHash('sha256').update(source.instruction).digest('hex');
+}
 export function diagnosticBinding(q,w,r){return {requestId:q.id,workId:w.id,assignee:w.assignee,actorRunId:r.id,permission:digest(q)};}
 export function diagnosticAuthority(d,q,w,b){
- if(!q||!w)return false;
+ if(!q||!w||!diagnosticPurposeValid(d,q,w))return false;
  const visited=new Set();let parent=w;while(parent){if(visited.has(parent.id)||parent.state.kind==='withdrawn')return false;visited.add(parent.id);if(parent.parentId===null)break;parent=q.requestGraph.nodes.find(n=>n.id===parent.parentId);if(!parent)return false;}
  return !!b&&!q.integrity&&w.state.kind==='active'&&w.assignee===b.assignee&&b.requestId===q.id&&b.workId===w.id&&b.permission===digest(q)&&w.runAgents[b.actorRunId]===b.assignee&&d.data.agents.some(a=>a.id===b.assignee&&!a.deletedAt&&a.agentModel?.intent!=='stop');
 }
