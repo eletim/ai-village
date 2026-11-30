@@ -1,3 +1,4 @@
+import {diagnosticRegistration} from './diagnostic-purpose.mjs';
 import {inputScope,addressedScope,resolveInput} from './conversation-input-scope.mjs';
 import {initialInputObservation} from './initial-input.mjs';
 import {continuationBoundary} from './purpose-continuation.mjs';
@@ -12,7 +13,7 @@ import {conversationNotification,conversationNotificationReady} from './conversa
 import {conversationJob,conversationTurn,conversationControl,SETTLED_JOB_CODES} from './conversation-status.mjs';
 import {responseText} from '../src/response-text.js';
 import {transitionDelivery} from './state/auxiliary.ts';
-import {randomUUID,createHash} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {initializeRun,runState,accepted,changeRun} from './run-lifecycle.mjs';
 import {agentControls} from './agent-lifecycle.mjs';
 import {rootNode,applyGraph} from './unified-requests.mjs';
@@ -263,7 +264,8 @@ export class Conversations {
     addressedScope(this.d,actor,action==='amend'?'supplement':action==='continue-purpose'?'continue':action==='withdraw'?'cancel':action,rootNode(this.d.flow.root(x.humanRequestId)).id);
    }
    const authorization=this.authorize(c,actor,x.authorization);
-   if(x.diagnostic!==undefined&&(x.diagnostic!==true||action!=='job'||actor.conversationSource?.kind!=='human'||authorization.runId!==actor.id))fail('診断目的の登録は現在の人間入力に基づく秘書の新規依頼だけです',403);
+   if(x.diagnostic!==undefined&&(x.diagnostic!==true||action!=='job'))fail('診断登録は秘書の新規依頼だけです',403);
+   const diagnostic=x.diagnostic?diagnosticRegistration(this.d,c,actor,authorization):null;
    text(x.instruction);
    let receipt;
    if(action==='job'){
@@ -279,7 +281,7 @@ export class Conversations {
     const q={id:randomUUID(),commonRequests:true,inputProtocol:1,projectId:c.projectId,conversationId:c.id,requestedBy:{kind:'agent',agentId:c.agentId,actorRunId:actor.id,authorization},reportMode:false,clientRequestId:'conversation:'+c.id+':'+x.operationId,instruction:x.instruction,travelContexts:[],attachments:[],originAgentId:a.id,finalAgentId:a.id,revision:0,createdAt:now(),requestGraph:{version:3,nodes:[],operations:[]}};
     q.purposeId=q.id;
     this.d.data.requests.push(q);
-    const {work:w,run:r}=this.d.flow.createWork(q,{assignee:a.id,createdBy:'agent',metadata:{reporting:initialDeadlines({}),...(x.diagnostic?{diagnosticPurpose:{kind:'village-read-report',humanRunId:actor.id,assignee:a.id,quote:authorization.quote,sourceHash:createHash('sha256').update(actor.instruction).digest('hex')}}:{})},recipient:{kind:'conversation',conversationId:c.id},requester:{kind:'conversation',conversationId:c.id,agentId:c.agentId}},x.instruction,'conversation-job','agent');q.initialRunId=r.id;
+    const {work:w,run:r}=this.d.flow.createWork(q,{assignee:a.id,createdBy:'agent',metadata:{reporting:initialDeadlines({}),...(x.diagnostic?{diagnosticPurpose:{...diagnostic,assignee:a.id}}:{})},recipient:{kind:'conversation',conversationId:c.id},requester:{kind:'conversation',conversationId:c.id,agentId:c.agentId}},x.instruction,'conversation-job','agent');q.initialRunId=r.id;
     w.inbox[0].source={actor:'agent'};
     receipt={humanRequestId:q.id,workId:w.id,runId:r.id,actorRunId:actor.id,assigneeAgentId:a.id,leaderAgentId:a.id,conversationId:c.id,purposeId:q.purposeId};
    }else{

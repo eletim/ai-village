@@ -63,7 +63,7 @@ test('unchanged healthy tick does not checkpoint or save village history',async 
 test('ordinary work cannot self-subscribe even when its text mentions diagnosis or claims a diagnostic flag',async t=>{
  const f=await fixture(t,{commonRequests:true}),s=f.service,r=await s.send(f.agents[2].id,{requestId:randomUUID(),instruction:'村の診断をしたい',diagnostic:true});await f.submit(r);
  await assert.rejects(s.flow.selfResume({humanRequestId:r.humanRequestId,workId:r.workId,actorRunId:r.id,operationId:randomUUID(),expectedVersion:0,event:'self-check',at:null,text:'診断'}),/診断目的の登録/);
- await assert.rejects(s.secretaryCommands.order(r.id,'診断',f.agents[3].id,undefined,true),/現在の人間入力/);
+ await assert.rejects(s.secretaryCommands.order(r.id,'診断',f.agents[3].id,undefined,true),/処理中の秘書/);
 });
 test('registered diagnosis is bound to its human source and named root assignee, not inherited by another work',async t=>{
  const {s,q,w,human}=await setup(t);const {diagnosticPurposeValid}=await import('../server/self-check-reservation.mjs');assert(diagnosticPurposeValid(s,q,w));

@@ -1,3 +1,4 @@
+import {diagnosticRegistrationIntact} from './diagnostic-purpose.mjs';
 import {accepted} from './run-lifecycle.mjs';
 import {createHash} from 'node:crypto';
 import {applyGraph} from './unified-requests.mjs';
@@ -5,7 +6,7 @@ import {reconcileEpisodes} from './self-check.mjs';
 const digest=q=>createHash('sha256').update(JSON.stringify([q.instruction,q.requestedBy,q.purposeId,q.requestGraph?.nodes[0]?.metadata?.diagnosticPurpose])).digest('hex');
 export function diagnosticPurposeValid(d,q,w){
  const g=w?.metadata?.diagnosticPurpose,source=g&&d.flow.run(g.humanRunId);
- return !!g&&g.kind==='village-read-report'&&w.parentId===null&&g.assignee===w.assignee&&q.conversationId===source?.conversationId&&source?.conversationSource?.kind==='human'&&q.requestedBy?.actorRunId===source.id&&q.requestedBy?.authorization?.runId===source.id&&q.requestedBy.authorization.quote===g.quote&&source.instruction.includes(g.quote)&&accepted(source)&&q.requestedBy.agentId===source.agentId&&g.sourceHash===createHash('sha256').update(source.instruction).digest('hex');
+ return !!g&&g.kind==='village-read-report'&&w.parentId===null&&g.assignee===w.assignee&&q.conversationId===source?.conversationId&&source?.conversationSource?.kind==='human'&&q.requestedBy?.authorization?.runId===source.id&&q.requestedBy.authorization.quote===g.quote&&source.instruction.includes(g.quote)&&accepted(source)&&q.requestedBy.agentId===source.agentId&&diagnosticRegistrationIntact(d,q,g);
 }
 export function diagnosticBinding(q,w,r){return {requestId:q.id,workId:w.id,assignee:w.assignee,actorRunId:r.id,permission:digest(q)};}
 export function diagnosticAuthority(d,q,w,b){
