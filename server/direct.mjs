@@ -476,7 +476,15 @@ export class DirectAgents {
     return this.localRun(args[0]==='purplemux'?this.localBin:args[0],args.slice(1));
   }
   async pmux(a,...args){return JSON.parse(await this.execute(a,['purplemux',...args]));}
-  async runtime(a,status){this.runtimeReader ||= new RuntimeReader(this.dir);return this.runtimeReader.read(a,status,(agent,args)=>this.observationCommand(agent,args));}
+  async runtime(a,status){
+    this.runtimeReader ||= new RuntimeReader(this.dir);
+    // PurpleMux can lose the active Codex session ID after an interrupted
+    // terminal turn. Read the saved session only to settle its tracked runs;
+    // never treat it as the identity of the currently running tab.
+    const tracked=this.data.runs.some(r=>r.agentId===a.id&&active(r)&&r.sessionId===a.observedSessionId);
+    const source=!status.agentSessionId&&a.observedSessionId&&tracked?{...status,agentSessionId:a.observedSessionId}:status;
+    return this.runtimeReader.read(a,source,(agent,args)=>this.observationCommand(agent,args));
+  }
   async create(input){return this.locked('projects',()=>this.locked('create:'+input.requestId,()=>this.createOnce(input)));}
   async createOnce({workshopId,cwd,name='Agent',requestId,provider='codex',location='workshop',projectId=null,launchProfile}){
     launchProfile=parseLaunchProfile(launchProfile,provider);
