@@ -98,6 +98,23 @@ test('individual deletion preserves project, other agents and history; CLI retry
  assert.deepEqual(await restored.deleteAgent('a',{operationId:'delete-single-agent',revision:0}),first.result);
  assert.deepEqual(f.closed,['a']);
 });
+test('individual deletion can verify and close an already ended Agent',async t=>{
+ const f=await fixture(t),a=f.d.agent('a'),x={operationId:'delete-ended-agent',revision:0};
+ a.agentModel.observation={connected:true,process:'absent',activity:'unknown',canSteer:false};await f.d.save();
+ const result=await f.d.deleteAgent('a',x);
+ assert.equal(result.status,'deleted');assert.deepEqual(f.closed,['a']);
+ assert.equal(a.processVerification.remainingOwned,0);
+ assert.equal(f.d.snapshot().runs[0].output,'保持する履歴');
+});
+test('individual deletion keeps an ended Agent when its tab and process evidence are missing',async t=>{
+ const f=await fixture(t),a=f.d.agent('a'),x={operationId:'delete-ended-unknown',revision:0};
+ a.agentModel.observation={connected:true,process:'absent',activity:'unknown',canSteer:false};
+ f.present.delete('a');await f.d.save();
+ const result=await f.d.deleteAgent('a',x);
+ assert.equal(result.status,'partial');assert.match(result.error,/所有プロセスを照合できません/);
+ assert.equal(a.deletedAt,undefined);assert.equal(a.processVerification,undefined);
+ assert.equal(f.d.snapshot().runs[0].output,'保持する履歴');
+});
 test('individual deletion rejects busy, stale revision and active requests before stopping',async t=>{
  const f=await fixture(t),a=f.d.agent('a'),x={operationId:'delete-single-agent',revision:0};
  await assert.rejects(f.d.deleteAgent('a',x),/待機/);

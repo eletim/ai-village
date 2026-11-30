@@ -2,12 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {conversationRunOwner,currentRunMailbox,conversationRequestOwner} from '../server/conversation-request-owner.mjs';
-function fixture(){
- const run={id:'run',agentId:'old',conversationId:'conversation',conversationSequence:1,runModel:{phase:'conversation',state:{kind:'ended'},facts:[{type:'input'}]}};
+function fixture(kind='ended'){
+ const run={id:'run',agentId:'old',conversationId:'conversation',conversationSequence:1,runModel:{phase:'conversation',state:{kind},facts:kind==='ended'?[{type:'input'}]:[]}};
  const c={id:'conversation',agentId:'new',projectId:'project',handoverHistory:[],operations:[]};
  const data={agents:['old','middle','new'].map(id=>({id,projectId:'project',location:'mayor'})),conversations:[c],runs:[run]};
  for(const [from,to] of [['old','middle'],['middle','new']]){
-  const plan={sourceAgentId:from,targetAgentId:to,conversations:[{id:c.id,sequence:1}],runs:from==='old'?[{id:run.id,state:{kind:'ended'}}]:[],works:[{humanRequestId:'work-request',workId:'work'}]};
+  const plan={sourceAgentId:from,targetAgentId:to,conversations:[{id:c.id,sequence:1}],runs:from==='old'?[{id:run.id,state:{kind}}]:[],works:[{humanRequestId:'work-request',workId:'work'}]};
   plan.planHash=createHash('sha256').update(JSON.stringify(plan)).digest('hex');
   const input={operationId:from+'-operation',actorRunId:'leader',targetAgentId:to,planHash:plan.planHash};
   data.agents.find(a=>a.id===from).secretaryHandover={...input,sourceAgentId:from,payload:JSON.stringify(input),plan,at:'date'};
@@ -21,6 +21,13 @@ test('one shared proof resolves historical conversation and work mailboxes witho
  assert.equal(currentRunMailbox(data,{id:'work-run',agentId:'old',humanRequestId:'work-request',workId:'work'}),'new');
  assert.equal(currentRunMailbox(data,{id:'other',agentId:'old',humanRequestId:'unlisted',workId:'work'}),'old');
  assert.deepEqual(data,before);
+});
+test('official handover receipt routes a cancelled conversation run without granting request authority',()=>{
+ const {data,c,run}=fixture('cancelled');
+ assert.equal(conversationRunOwner(data,c,run),true);
+ assert.equal(currentRunMailbox(data,run),'new');
+ const q={id:'request',projectId:'project',purposeId:'purpose',requestedBy:{kind:'agent',agentId:'old',actorRunId:run.id},clientRequestId:'conversation:conversation:operation'};
+ assert.equal(conversationRequestOwner(data,c,q,{id:'work',requester:{agentId:'old'}}),false);
 });
 test('history list alone, tampered receipt/hash, wrong project and broken chains never establish ownership',()=>{
  for(const mutate of [

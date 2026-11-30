@@ -113,12 +113,20 @@ export class DirectAgents {
     for(const a of this.data.agents) {
       a.connection.connectionType ||= 'ssh';
       a.inputEnvelope ||= {mode:'legacy'};
-      if(a.inputEnvelope.mode==='startup-v2'&&a.inputEnvelope.hash!==createHash('sha256').update(this.startupInstructions(a)).digest('hex'))a.inputEnvelope={...a.inputEnvelope,mode:'migration-required',reason:a.inputEnvelope.reason||'startup-contract-upgrade-required'};
+      const installedStartupMatches=a.inputEnvelope.hash===createHash('sha256').update(this.startupInstructions(a)).digest('hex');
+      if(a.inputEnvelope.mode==='startup-v2'&&!installedStartupMatches)a.inputEnvelope={...a.inputEnvelope,mode:'migration-required',reason:a.inputEnvelope.reason||'startup-contract-upgrade-required'};
+      // A server checkout switch can change only the absolute CLI path in the
+      // fixed prompt. Recover that exact installed prompt for the same session.
+      const sameSession=a.inputEnvelope.sessionId&&a.inputEnvelope.sessionId===a.observedSessionId;
+      const unusedSession=!a.inputEnvelope.sessionId&&!a.observedSessionId&&!this.data.runs.some(r=>r.agentId===a.id);
+      if(a.inputEnvelope.mode==='migration-required'&&a.inputEnvelope.reason==='startup-contract-upgrade-required'&&installedStartupMatches&&(sameSession||unusedSession)){
+        a.inputEnvelope={...a.inputEnvelope,mode:'startup-v2'};delete a.inputEnvelope.reason;
+      }
       a.modelInfo={available:false};
       bindAgent(a);delete a.steerTarget;
       // A removed tab identity cannot be reused; otherwise live observations expire on restart.
       if(!(a.agentModel.intent==='stop'&&a.processVerification?.remainingOwned===0&&a.terminatedAt))a.agentModel={...a.agentModel,observation:null};
-
+      if(a.agentModel.intent==='stop'&&a.agentModel.observation?.process==='absent')this.settleUnobservableRuns(a.id);
     }
     for(const p of this.data.projects)if(!p.deletedAt)await this.projectGuides.initialize(p);
     this.data.conversations ||= [];
@@ -384,7 +392,18 @@ export class DirectAgents {
     a.runtimeUpgrade={state:'adopted',operationId:x.operationId};(a.runtimeMigrations||=[]).push(record);await this.save();return structuredClone(record);
   });}
   // The fixed contract text an Agent was (or is to be) started with: version 3 or 2.
-  startupInstructions(a){const rules=this.connectionRules(a);return a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();}
+  startupInstructions(a){
+    const rules=this.connectionRules(a),body=a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();
+    const currentPath=JSON.stringify(resolve('scripts/village.mjs'));
+    if(a?.inputEnvelope?.hash&&body.includes(currentPath)){
+      for(const sibling of ['ai-village','ai-village-live']){
+        const path=JSON.stringify(resolve('..',sibling,'scripts/village.mjs'));
+        const installed=body.replace(currentPath,path);
+        if(createHash('sha256').update(installed).digest('hex')===a.inputEnvelope.hash)return installed;
+      }
+    }
+    return body;
+  }
   async installInstructions(a){
     if(a.tabId){
      const observed=await initialInputObservation(this,a);
@@ -641,6 +660,20 @@ export class DirectAgents {
   // Unknown labels are compatibility observations, not model states. Unresolved
   // sent/running records become terminal unconfirmed after a bounded wait, even
   // if an earlier observation already released the input gate.
+  // A superseded conversation run settles from its own observation, which splits one native turn
+  // across the steered chain. An Agent whose runtime is gone is never observed again (poll()/the
+  // event monitor skip it), so that settlement can never arrive and the run stays 'running'
+  // forever, blocking administrative transfers. Close the tracking instead; 'unconfirmed' keeps
+  // it an unknown, never a presumed success.
+  settleUnobservableRuns(id){
+    for(const r of this.data.runs.filter(r=>r.agentId===id&&!quarantinedRun(this.data,r))){
+      const m=r.runModel;
+      if(!m?.supersededBy||!['sent','running'].includes(m.state.kind))continue;
+      if(this.data.runs.find(x=>x.id===m.supersededBy)?.runModel?.state.kind==='queued')continue;
+      changeRun(r,{type:'close-tracking',actor:'human',reason:'agent-stopped'});
+      r.agentTerminatedAt ||= this.agent(id).terminatedAt||now();
+    }
+  }
   releaseStuckRuns(a){
     for(const r of this.data.runs.filter(r=>r.agentId===a.id&&!quarantinedRun(this.data,r))){
       if(active(r)&&r.error){
@@ -653,7 +686,7 @@ export class DirectAgents {
   }
   updateAvailability(a){
     if(!a.agentModel)bindAgent(a);
-    if(this.agentDeleting(a)&&a.agentModel.intent!=='stop')agentChange(a,{type:'stop',actor:'human'});
+    if(this.agentDeleting(a)&&a.agentModel.intent!=='stop'&&agentControls(a).state!=='terminated')agentChange(a,{type:'stop',actor:'human'});
     projectControls(a,this.data.runs);
   }
   observationKey(a,runs){const {lastCheckedAt,runtime,...durable}=a;return JSON.stringify([durable,runs]);}
@@ -832,7 +865,7 @@ export class DirectAgents {
     const {tabs}=await this.pmux(a,'tab','list','-w',a.workspaceId);
     const target=tabs.find(t=>t.tabId===a.tabId);
     if(target&&target.sessionName!==a.sessionName)fail('tabの識別情報が一致しません');
-    await this.persist(async()=>{agentChange(a,{type:'stop',actor:'human'});await this.save();});
+    await this.persist(async()=>{if(agentControls(a).state!=='terminated')agentChange(a,{type:'stop',actor:'human'});await this.save();});
     try{
       if(requireProcessEvidence&&!target&&!a.ownedProcesses)throw Error('tabがなく所有プロセスを照合できません。手動確認が必要です');
       if(target&&!a.ownedProcesses){const owned=JSON.parse(await this.execute(a,['python3','-c',captureProcessesScript,a.sessionName]));await this.persist(async()=>{a.ownedProcesses=owned;await this.save();});}
@@ -853,6 +886,7 @@ export class DirectAgents {
 
        changeRun(r,{type:'lost',actor:'program',at:Date.now(),reason:'agent-stopped'});
       }
+      this.settleUnobservableRuns(id);
       await this.save();
       });
     }catch(e){if(e.persistenceFailure)throw e;await this.persist(async()=>{agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='終了結果不明。'+e.message+' 再度終了を選ぶと対象tabの存在を照合します。';await this.save();});}
