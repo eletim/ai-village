@@ -1,3 +1,4 @@
+import {fixture} from './inbox-fixture.js';
 import {receipt} from './model-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,11 +10,10 @@ import {once} from 'node:events';
 import {createServer} from 'node:net';
 import {randomUUID} from 'node:crypto';
 test('Human UI HTTP operation cancels only the addressed unsent input, durable across restart',async t=>{
- const dir=await mkdtemp(join(tmpdir(),'cancel-queue-http-'));t.after(()=>rm(dir,{recursive:true,force:true}));
- const agentId=randomUUID(),id=randomUUID(),workId=randomUUID(),runId=randomUUID();
- const run={id:runId,agentId,humanRequestId:id,workId,state:'queued',acceptance:'queued',origin:'human',instruction:'never send',dispatchConfirmed:false};
- const q={id,rootWorkId:workId,initialRunId:runId,status:'active',revision:0,ticket:{state:'available'},works:[{id:workId,agentId,state:'active',currentRunId:runId,runIds:[runId]}],inbox:[]};
- await writeFile(join(dir,'direct.json'),JSON.stringify({version:1,workshops:[],agents:[{id:agentId,state:'idle',location:'mayor',connection:{connectionType:'local'},tabId:'fixture',workspaceId:'fixture'}],runs:[run],requests:[q]}));
+ const f=await fixture(t),dir=f.options.dir,agentId=f.agents[0].id;
+ f.agents[0].inputEnvelope={mode:'legacy'};
+ const run=await f.service.send(agentId,{instruction:'never send',requestId:randomUUID()}),id=run.humanRequestId,runId=run.id;
+ assert.equal(run.runModel.state.kind,'queued');await f.service.save();f.service.close();
  // Fail closed: no provider/session and no real PurpleMux executable.
  const bin=join(dir,'pmux');await writeFile(bin,'#!/bin/sh\nexit 1\n',{mode:0o700});
  const socket=createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');const port=socket.address().port;await new Promise(r=>socket.close(r));let child;

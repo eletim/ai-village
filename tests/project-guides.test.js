@@ -27,7 +27,7 @@ test('Project guide scope, fresh reads, missing and unsafe files',async t=>{
 });
 test('dispatch attaches guide only to registered secretary normal runs',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'guide-dispatch-'));t.after(()=>rm(dir,{recursive:true,force:true}));
- const d=new DirectAgents({dir});d.verifyInstructions=async()=>{};await d.init({watch:false});t.after(()=>d.close());
+ const d=new DirectAgents({notifier:{status:()=>({}),enqueue:async()=>{throw Error("unexpected notification");}},dir});d.verifyInstructions=async()=>{};await d.init({watch:false});t.after(()=>d.close());
  d.observe=async a=>{a.canSend=true;a.runtime={agentSessionId:'native'};return {sessionId:'native',cursor:0};};
  d.flow.context=()=>'';d.flow.root=()=>({});d.flow.reportPrompt=()=> 'human instruction';d.flow.reportCurrent=()=>true;
  let sent;d.pmux=async(...args)=>{sent=args.at(-1);};
@@ -68,7 +68,7 @@ test('defaults initialize once; legacy documents stay live until edited; revisio
  t.after(()=>Promise.all([rm(dir,{recursive:true,force:true}),rm(root,{recursive:true,force:true})]));
  await writeFile(join(root,'index.json'),JSON.stringify({legacy:'guide.md',broken:'missing.md'}));await writeFile(join(root,'guide.md'),'individual policy');
  await writeFile(join(dir,'direct.json'),JSON.stringify({version:1,projects:[{id:'existing',name:'Existing',revision:0},{id:'legacy',name:'Legacy',revision:0},{id:'broken',name:'Broken',revision:0}],agents:[],runs:[],workshops:[]}));
- const d=new DirectAgents({dir});d.verifyInstructions=async()=>{};d.projectGuides.root=root;await d.init({watch:false});t.after(()=>d.close());
+ const d=new DirectAgents({notifier:{status:()=>({}),enqueue:async()=>{throw Error("unexpected notification");}},dir});d.verifyInstructions=async()=>{};d.projectGuides.root=root;await d.init({watch:false});t.after(()=>d.close());
  const initial=await d.projectGuides.get('existing');assert.match(initial.content,/デフォルトの秘書方針/);assert.match(initial.content,/人間から明示的な実装指示があるまで、実装や工房への作業指示を行わない。相談・方針検討・案への同意だけでは、実装指示とみなさない。/);
  const created=await d.putProject({name:'New',requestId:'create-new-project'});assert.equal((await d.projectGuides.get(created.id)).content,initial.content);
  assert.equal((await d.projectGuides.get('broken')).available,false);assert(!Object.hasOwn(d.data.projectPolicies,'broken'));
@@ -84,6 +84,6 @@ test('defaults initialize once; legacy documents stay live until edited; revisio
  const write=d.store.write;d.store.write=async()=>{throw Error('disk failed');};
  await assert.rejects(d.putProjectGuide('existing',{revision:saved.revision,content:'must roll back'}),/disk failed/);d.store.write=write;
  assert.deepEqual(await d.projectGuides.get('existing'),saved);
- const restarted=new DirectAgents({dir});restarted.projectGuides.root=root;await restarted.init({watch:false});t.after(()=>restarted.close());
+ const restarted=new DirectAgents({notifier:{status:()=>({}),enqueue:async()=>{throw Error("unexpected notification");}},dir});restarted.projectGuides.root=root;await restarted.init({watch:false});t.after(()=>restarted.close());
  assert.deepEqual(await restarted.projectGuides.get('existing'),saved);assert.equal((await restarted.projectGuides.get('legacy')).content,'edited legacy');
 });

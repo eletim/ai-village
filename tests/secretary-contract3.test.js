@@ -1,3 +1,4 @@
+import {stoppedCandidate} from './helpers/stopped-runtime-fixture.mjs';
 // Stage 3 of secretary-minimal-prompt.md: startup contract 3 and the single tag (4.1, 4.4).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,11 +77,9 @@ test('contract 3 survives a restart; a contract 2 secretary keeps its envelope',
 // Migration (6): a contract 2 secretary adopts a newly created contract 3 session and becomes contract 3.
 import {fixture} from './inbox-fixture.js';
 test('a contract 2 secretary that adopts a contract 3 session runs on contract 3 afterwards',async t=>{
- const f=await fixture(t),s=f.service,[a,b]=f.agents;a.cwd='/fixture/work';s.data.workshops.push({id:a.workshopId,...a.connection,workplaces:[a.cwd]});
- Object.assign(b,{workshopId:a.workshopId,location:a.location,projectId:a.projectId,cwd:a.cwd,connection:structuredClone(a.connection)});
- assert.equal(a.location,'mayor');assert.equal(startupContract(a),2);
- b.inputEnvelope={mode:'startup-v2',hash:inputHash(s.rules.startup3()),contract:3};
- await s.adoptRuntime(a.id,{operationId:randomUUID(),revision:a.metadataRevision||0,replacementRevision:b.metadataRevision||0,replacementAgentId:b.id,handover:'版3への移行'});
+ const f=await fixture(t),s=f.service,a=f.agents[0];a.cwd='/fixture';s.data.workshops.push({id:a.workshopId,...a.connection,baseUrl:'http://localhost:9999',workplaces:[a.cwd]});
+ assert.equal(startupContract(a),2);const {x}=await stoppedCandidate(t,s,a);
+ const receipt=await s.adoptRuntime(a.id,x);assert.equal(startupContract(receipt.oldRuntime),2);
  assert.equal(startupContract(a),3);assert.equal(a.inputEnvelope.hash,inputHash(s.rules.startup3()));
  const restarted=await f.restart();assert.equal(startupContract(restarted.agent(a.id)),3);assert.equal(restarted.agent(a.id).inputEnvelope.mode,'startup-v2');
 });
@@ -101,13 +100,19 @@ test('contract 3 reconciliation keeps the installed version even when delivery i
 });
 
 test('a newly adopted contract 3 runtime gets the policy once; the old runtime retains its history',async t=>{
- const {f,d,secretary:a,say}=await contract3(t);await say('最初の会話');const seen=a.secretaryGuideSeen,b=f.agents[1];
- a.cwd='/fixture/work';d.data.workshops.push({id:a.workshopId,...a.connection,workplaces:[a.cwd]});
- Object.assign(b,{workshopId:a.workshopId,location:a.location,projectId:a.projectId,cwd:a.cwd,connection:structuredClone(a.connection)});
- b.inputEnvelope={mode:'startup-v2',hash:inputHash(d.rules.startup3()),contract:3};
- await d.prepareRuntime(a.id,{operationId:randomUUID(),revision:a.metadataRevision||0});
- await d.adoptRuntime(a.id,{operationId:randomUUID(),revision:a.metadataRevision,replacementRevision:b.metadataRevision||0,replacementAgentId:b.id,handover:'新セッションへ移行'});
- assert.equal(b.secretaryGuideSeen,seen);assert.equal(a.secretaryGuideSeen,undefined);
+ const {f,d,secretary:a,say}=await contract3(t);await say('最初の会話');const seen=a.secretaryGuideSeen;
+ a.cwd='/fixture';d.data.workshops.push({id:a.workshopId,...a.connection,baseUrl:'http://localhost:9999',workplaces:[a.cwd]});
+ const originalPmux=d.pmux.bind(d),originalExecute=d.execute.bind(d),{x}=await stoppedCandidate(t,d,a);
+ const receipt=await d.adoptRuntime(a.id,x);assert.equal(receipt.oldRuntime.secretaryGuideSeen,seen);assert.equal(a.secretaryGuideSeen,undefined);
+ f.runtimes.set('candidate',{available:true,sessionId:'session-candidate',fileIdentity:'candidate-file',cursor:0,inputs:[],turns:[]});
+ const preparationPmux=d.pmux,launches=[],evidence=new Map();
+ d.execute=originalExecute;
+ d.pmux=async(agent,...args)=>{
+  if(args[1]==='initial-launch'){const payload=JSON.parse(args[2]);launches.push(payload);f.sent.push({agentId:a.id,text:payload.body,transport:'local'});const e={...payload,bodyHash:inputHash(payload.body),state:'started',receipt:{workspaceId:a.workspaceId,tabId:payload.tabId,sessionName:a.sessionName},processMatches:true,stages:{}};evidence.set(payload.operationId,e);return e;}
+  if(args[1]==='initial-status')return evidence.get(args[2]);
+  if(args[1]==='list')return preparationPmux(agent,...args);
+  return originalPmux(agent,...args);
+ };
  assert.match((await say('移行後の会話')).text,/^Projectの方針が更新されました/);
- assert.doesNotMatch((await say('次の会話')).text,/Projectの方針/);
+ assert.doesNotMatch((await say('次の会話')).text,/Projectの方針/);assert.equal(launches.length,1);assert.equal(a.runtimeMigrations[0].oldRuntime.secretaryGuideSeen,seen);
 });

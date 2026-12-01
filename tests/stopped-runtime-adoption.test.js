@@ -9,32 +9,7 @@ import {fixture} from './inbox-fixture.js';
 import {verifyAbsentProcessesScript} from '../server/processes.mjs';
 import {installInstructionsScript} from '../server/input-envelope.mjs';
 import {stoppedRuntimeEvidence} from '../src/stopped-runtime.js';
-async function setup(t,terminal){
- const f=await fixture(t),s=f.service,a=f.agents[0];
- a.cwd='/fixture';s.data.workshops.push({id:a.workshopId,...a.connection,baseUrl:'http://localhost:9999',workplaces:[a.cwd]});
- if(!terminal)a.inputEnvelope={mode:'legacy'};
- const queued=await s.send(a.id,{instruction:'Keep this work',requestId:randomUUID()});
- if(terminal){await f.submit(queued);if(terminal==='completed')await s.flow.finish({humanRequestId:queued.humanRequestId,workId:queued.workId,runId:queued.id,operationId:randomUUID(),inputs:s.flow.inputs(queued.humanRequestId,queued.workId).filter(i=>!i.handledBy&&i.attempts.includes(queued.id)).map(i=>i.id),results:[]});await f.complete(queued,terminal);}
- Object.assign(a,{terminatedAt:'2026-11-10T00:00:00Z',ownedProcesses:[{pid:2147483647,start:'1'}],processVerification:{remainingOwned:0,trackedProcesses:1}});
- a.nativeTurns=[{id:'archived',sessionId:'old-session',state:'interrupted',output:'Keep partial work'}];
- a.agentModel={...a.agentModel,intent:'stop',observation:{connected:true,process:'absent',activity:'unknown',canSteer:false}};
- const dir=mkdtempSync(join(tmpdir(),'same-agent-installer-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
- const promptDir=join(dir,'.purplemux/workspaces/ws-candidate');mkdirSync(promptDir,{recursive:true});writeFileSync(join(promptDir,'codex-prompt.md'),'# purplemux context\nDedicated shell\n');
- const calls=[];
- s.pmux=async(agent,...args)=>{
-  calls.push(args);
-  if(args[1]==='capabilities')return {initialCodexLaunch:{ownedInput:1,client:1}};
-  if(args[1]==='create')return {id:'ws-candidate',initialTab:{tabId:'shell-candidate'}};
-  if(args[1]==='list')return {tabs:agent.workspaceId==='ws-candidate'?[{workspaceId:'ws-candidate',tabId:'shell-candidate',sessionName:'candidate-shell'}]:[]};
-  throw Error('unexpected pmux');
- };
- s.execute=async(agent,args)=>{
-  if(args[2]===verifyAbsentProcessesScript)return execFileSync('python3',args.slice(1),{encoding:'utf8'});
-  if(args[2]===installInstructionsScript)return execFileSync('python3',['-c','from pathlib import Path\nPath.home=classmethod(lambda cls: Path('+JSON.stringify(dir)+'))\n'+args[2],...args.slice(3)],{encoding:'utf8'});
-  throw Error('unexpected execute');
- };
- return {...f,s,a,queued,calls,dir,x:{operationId:randomUUID(),revision:a.metadataRevision||0,handover:'Keep existing Web and completed work. Inspect effects before continuing.'}};
-}
+import {stoppedRuntimeFixture as setup} from './helpers/stopped-runtime-fixture.mjs';
 test('same Agent replacement uses real installer, archives old runtime and preserves work; retry creates nothing',async t=>{
  const {s,a,x,queued,calls,dir,restart}=await setup(t),history=JSON.stringify(s.data.requests),count=s.data.agents.length;
  const receipt=await s.adoptRuntime(a.id,x);
@@ -76,4 +51,26 @@ for(const outcome of ['completed','interrupted','failed'])test('replacement then
  const before=await s.adoptRuntime(a.id,x);assert.equal(before.agentId,a.id);assert.equal(before.closedExecutions.length,1);
  const next=await s.flow.continue({humanRequestId:q.id,workId:queued.workId,revision:q.revision,operationId:randomUUID(),instruction:'Inspect existing effects and continue only the remaining work'},outcome!=='completed');
  assert.equal(next.workId,queued.workId);assert.equal(next.agentId,a.id);assert.equal(next.runModel.retryOf,queued.id);
+});
+
+test('creation intent save failure rolls back before external creation and same operation can retry',async t=>{
+ const {s,a,x,calls}=await setup(t),before=JSON.stringify(a),save=s.save.bind(s);let once=true;
+ s.save=async()=>{if(once&&a.runtimeUpgrade?.state==='creating'){once=false;throw Error('intent disk failure');}return save();};
+ await assert.rejects(s.adoptRuntime(a.id,x),/intent disk failure/);assert.equal(JSON.stringify(a),before);assert.equal(calls.filter(c=>c[1]==='create').length,0);
+ s.save=save;const receipt=await s.adoptRuntime(a.id,x);assert.equal(receipt.agentId,a.id);assert.equal(calls.filter(c=>c[1]==='create').length,1);
+});
+test('final save failure keeps old runtime and candidate receipt without duplicate creation',async t=>{
+ const {s,a,x,calls}=await setup(t),old=a.workspaceId,write=s.store.write;
+ s.store.write=async(...args)=>{if(a.runtimeMigrations?.length)throw Error('swap disk failure');return write.apply(s.store,args);};
+ await assert.rejects(s.adoptRuntime(a.id,x),/swap disk failure/);assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);assert.equal(a.runtimeUpgrade.candidate.workspaceId,'ws-candidate');
+ s.store.write=write;assert.deepEqual(await s.adoptRuntime(a.id,x),a.runtimeUpgrade);await assert.rejects(s.adoptRuntime(a.id,{...x,operationId:randomUUID()}),/先行/);assert.equal(calls.filter(c=>c[1]==='create').length,1);
+});
+for(const mutation of ['proof','workplace'])test('candidate observation races cannot swap '+mutation,async t=>{
+ const {s,a,x,calls}=await setup(t),old=a.workspaceId,pmux=s.pmux,history=JSON.stringify(s.data.requests);
+ s.pmux=async(agent,...args)=>{const value=await pmux(agent,...args);if(args[1]==='list'&&agent.workspaceId==='ws-candidate'){if(mutation==='proof')a.processVerification.remainingOwned=1;else s.data.workshops.find(w=>w.id===a.workshopId).workplaces=[];}return value;};
+ const result=await s.adoptRuntime(a.id,x);assert.equal(result.state,'unknown');assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);assert.equal(JSON.stringify(s.data.requests),history);assert.deepEqual(await s.adoptRuntime(a.id,x),result);assert.equal(calls.filter(c=>c[1]==='create').length,1);
+});
+test('replacement receipt remains immutable after restart and later workplace edits',async t=>{
+ const {s,a,x,restart}=await setup(t);const receipt=await s.adoptRuntime(a.id,x),re=await restart();
+ re.data.workshops.find(w=>w.id===a.workshopId).workplaces=[];assert.deepEqual(await re.adoptRuntime(a.id,x),receipt);await assert.rejects(re.adoptRuntime(a.id,{...x,handover:'changed'}),/再利用/);
 });

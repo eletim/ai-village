@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';
 import {fixture} from './inbox-fixture.js';
+import {adoptionFreshProof} from '../server/adopted-fresh-runtime.mjs';
 const p={version:1,provider:'claude',model:'claude-sonnet-5',effort:'high'};
 async function setup(t){
  const f=await fixture(t),s=f.service,[a,b]=f.agents;a.cwd='/fixture';s.data.workshops.push({id:a.workshopId,...a.connection,workplaces:[a.cwd]});Object.assign(b,{workshopId:a.workshopId,location:a.location,projectId:a.projectId,cwd:a.cwd,connection:structuredClone(a.connection)});
@@ -11,14 +12,30 @@ async function setup(t){
  await s.prepareRuntime(a.id,{operationId:randomUUID(),revision:0});const queued=await s.send(a.id,{instruction:'new queued',requestId:randomUUID()});
  return {f,s,a,b,r,queued,statuses,x:{operationId:randomUUID(),revision:1,replacementRevision:0,replacementAgentId:b.id,handover:'old completed; no external effect'}};
 }
-test('real observe/adopt/dispatch preserves history and queued ID, sends first input once',async t=>{const z=await setup(t),{s,a,b,r,queued,f,x}=z,before=structuredClone(r);const receipt=await s.adoptRuntime(a.id,x);assert(receipt.freshProof);assert.deepEqual(r,before);assert.deepEqual(await s.adoptRuntime(a.id,x),receipt);await s.attemptRun(queued);await s.attemptRun(queued);assert.equal(f.sent.length,2);assert.equal(queued.agentId,a.id);assert.equal(queued.agentSessionId,a.runtime.agentSessionId);assert.equal(b.runtimeRetiredTo,a.id);assert.deepEqual(r,before);});
-test('save failure rolls proof back; replay same operation preserves immutable proof',async t=>{const {s,a,b,x}=await setup(t),save=s.save.bind(s),old=a.workspaceId;s.save=async()=>{if(a.runtimeMigrations?.length)throw Error('proof-disk');await save();};await assert.rejects(s.adoptRuntime(a.id,x),/proof-disk/);assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);s.save=save;const receipt=await s.adoptRuntime(a.id,x);assert(receipt.freshProof);assert.deepEqual(await s.adoptRuntime(a.id,x),receipt);assert.equal(a.runtimeMigrations.length,1);assert.equal(b.runtimeRetiredTo,a.id);});
-for(const scenario of ['edited','removed','new-send','restart-event','contract-before-save'])test('holds queued on '+scenario,async t=>{const {s,a,r,queued,f,x,statuses}=await setup(t);await s.adoptRuntime(a.id,x);
+// Only seeds an already saved legacy receipt. No removed product writer is called.
+async function restoreLegacy(z){
+ const {s,a,b,f,x}=z;await s.observe(a);await s.observe(b);
+ const oldRuntime=structuredClone(a),newRuntime=structuredClone(b),freshProof=adoptionFreshProof(a,b,s.data.runs,f.runtimes.get(a.id));assert(freshProof);
+ const receipt={agentId:a.id,operationId:x.operationId,oldRuntime,newRuntime,freshProof};
+ for(const key of ['workspaceId','tabId','sessionName','runtime','inputEnvelope','observedSessionId','launchProfile'])a[key]=structuredClone(b[key]);
+ a.runtimeMigrations=[receipt];a.runtimeUpgrade={state:'adopted'};b.runtimeRetiredTo=a.id;b.agentModel.intent='stop';await s.save();return receipt;
+}
+test('saved legacy fresh receipt dispatches queued input once and preserves old history',async t=>{
+ const z=await setup(t),{s,a,r,queued,f}=z,before=structuredClone(r);await restoreLegacy(z);
+ await s.attemptRun(queued);await s.attemptRun(queued);assert.equal(f.sent.length,2);assert.equal(queued.agentId,a.id);assert.deepEqual(r,before);
+});
+for(const scenario of ['edited','removed','new-send','restart-event','contract-before-save'])test('legacy receipt holds queued on '+scenario,async t=>{
+ const z=await setup(t),{s,a,r,queued,f,statuses}=z;await restoreLegacy(z);
  if(scenario==='edited')r.finalOutput='changed';if(scenario==='removed')s.data.runs=s.data.runs.filter(v=>v!==r);if(scenario==='new-send')s.data.runs.push({...structuredClone(r),id:randomUUID(),sessionId:null});if(scenario==='restart-event')delete statuses.get(a.workspaceId).lastEvent;
  if(scenario==='contract-before-save'){const verify=s.verifyInstructions.bind(s);s.verifyInstructions=async x=>{await verify(x);r.finalOutput='changed during await';};}
  await s.attemptRun(queued);assert.equal(f.sent.length,1);assert.equal(queued.runModel.state.kind,'queued');assert.equal(queued.dispatchAttemptedAt,undefined);
 });
-test('adoption persist rechecks the captured old history before recording proof',async t=>{const {s,a,r,x,f}=await setup(t),persist=s.persist.bind(s),old=a.workspaceId;let changed=false;s.persist=async fn=>{if(!changed&&fn.toString().includes('adoptionFreshProof')){changed=true;r.finalOutput='changed before atomic swap';}return persist(fn);};await assert.rejects(s.adoptRuntime(a.id,x),/証明が変化/);assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);assert.equal(f.sent.length,1);});
-test('persisted receipt is idempotent after restart, but missing startup event still holds first input',async t=>{const {s,a,x,f,queued,statuses}=await setup(t),receipt=await s.adoptRuntime(a.id,x);const restarted=await f.restart();assert.deepEqual(await restarted.adoptRuntime(a.id,x),receipt);restarted.runtime=async x=>structuredClone(f.runtimes.get(x.workspaceId.replace(/^ws-/,'')));restarted.observationPmux=async x=>{const status=structuredClone(statuses.get(x.workspaceId));delete status.lastEvent;return status;};await restarted.attemptRun(restarted.flow.run(queued.id));assert.equal(f.sent.length,1);assert.equal(restarted.flow.run(queued.id).runModel.state.kind,'queued');});
-test('live identity lost during contract verification is re-observed before dispatch',async t=>{const {s,a,queued,f,x,statuses}=await setup(t);await s.adoptRuntime(a.id,x);const verify=s.verifyInstructions.bind(s);s.verifyInstructions=async a=>{await verify(a);statuses.get(a.workspaceId).agentSessionId=randomUUID();};await s.attemptRun(queued);assert.equal(f.sent.length,1);assert.equal(queued.dispatchAttemptedAt,undefined);});
-test('adoption persist rejects nested contract mutation without rewriting captured proof',async t=>{const {s,a,b,x}=await setup(t),persist=s.persist.bind(s),old=a.workspaceId;s.persist=async fn=>{if(fn.toString().includes('adoptionFreshProof'))b.inputEnvelope.hash='changed inside wait';return persist(fn);};await assert.rejects(s.adoptRuntime(a.id,x),/証明が変化/);assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);});
+test('saved legacy receipt survives restart but missing startup event holds first input',async t=>{
+ const z=await setup(t),{a,f,queued,statuses}=z;const receipt=await restoreLegacy(z);const s=await f.restart();assert.deepEqual(s.agent(a.id).runtimeMigrations[0],JSON.parse(JSON.stringify(receipt)));
+ s.runtime=async x=>structuredClone(f.runtimes.get(x.workspaceId.replace(/^ws-/,'')));s.observationPmux=async x=>{const status=structuredClone(statuses.get(x.workspaceId));delete status.lastEvent;return status;};
+ await s.attemptRun(s.flow.run(queued.id));assert.equal(f.sent.length,1);assert.equal(s.flow.run(queued.id).runModel.state.kind,'queued');
+});
+test('legacy current identity lost during contract verification is re-observed before dispatch',async t=>{
+ const z=await setup(t),{s,queued,f,statuses}=z;await restoreLegacy(z);const verify=s.verifyInstructions.bind(s);s.verifyInstructions=async a=>{await verify(a);statuses.get(a.workspaceId).agentSessionId=randomUUID();};
+ await s.attemptRun(queued);assert.equal(f.sent.length,1);assert.equal(queued.dispatchAttemptedAt,undefined);
+});

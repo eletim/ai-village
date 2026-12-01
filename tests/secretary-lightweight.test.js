@@ -9,7 +9,7 @@ import {VillageOperations} from '../server/operations.mjs';
 test('compatible entry routes management to leader and retains custom policy verbatim',()=>{
  const r=new AgentRules('http://127.0.0.1:5173'),entry=r.specification();
  assert(entry.text.length<1700);assert(!entry.text.includes('requests finish'));assert(!entry.text.includes('requests delegate'));
- const leader=r.action('leader');assert.equal(leader.revision,entry.revision);assert.match(leader.text,/requests finish/);assert.match(leader.text,/projects guide/);
+ const leader=r.action('leader');assert.equal(leader.revision,entry.revision);assert.match(leader.text,/respond\/finish/);assert.match(leader.text,/projects guide/);
  const fixed=r.startup();r.leader=()=> 'changed leader rules';assert.notEqual(r.specification().revision,entry.revision);assert.equal(r.startup(),fixed);
  const suffix='\n独自制約: main禁止、反映許可、期限は金曜。';
  const full={available:true,projectId:'p',content:DEFAULT_SECRETARY_POLICY+suffix,revision:'r'};
@@ -31,25 +31,26 @@ test('light secretary reads compact context, continues using bound permission, t
  assert.equal(compact.currentDeliveries[0].material.output,one.event.material.output);
  const full=await f.service.conversations.material(human.conversationId,one.delivery.id,{kind:'turn',id:human.id});assert.equal(full.content.instruction,human.instruction);assert(full.content.humanAnswer);
  one.delivery.baselineRuntime=baseline;one.delivery.output=output;
- const input={conversationId:human.conversationId,actorRunId:one.delivery.id,operationId:randomUUID(),continue:true,instruction:'不足点だけを修正する'};
- const next=await invoke('job',input);assert.deepEqual(await invoke('job',input),next);
+ const input={conversationId:human.conversationId,actorRunId:one.delivery.id,operationId:randomUUID(),purposeId:first.purposeId,instruction:'不足点だけを修正する'};
+ const next=await invoke('followup',input);assert.deepEqual(await invoke('followup',input),next);
  assert.deepEqual(f.service.flow.root(next.humanRequestId).requestedBy.authorization,auth);
- assert.equal(view().requestIds.length,2);await assert.rejects(invoke('job',{...input,operationId:randomUUID()}),/後続/);
+ assert.equal(view().requestIds.length,1);assert.deepEqual(await invoke('followup',{...input,operationId:randomUUID()}),next);
  await f.complete(one.delivery);await f.restart();
  const two=await completeJob(next),decision={conversationId:human.conversationId,actorRunId:two.delivery.id,operationId:randomUUID(),decision:'accept',reason:'依頼の不足が解消された'};
  await invoke('decide',decision);assert.equal(view().decision.state,'pending');await f.complete(two.delivery);assert.equal(view().decision.state,'committed');
  assert(f.notifications.some(n=>n.content.includes(two.delivery.id)));assert(!f.notifications.some(n=>n.content.includes(one.delivery.id)));
- await f.restart();assert.deepEqual((await invoke('decide',decision)).kind,'accept');assert.equal(view().requestIds.length,2);
+ await f.restart();assert.deepEqual((await invoke('decide',decision)).kind,'accept');assert.equal(view().requestIds.length,1);
 });
 
 test('simple operations never select a latest job on a human turn or accept mixed selectors and permissions',async t=>{
  const {f,human,auth,first,completeJob}=await purposeFixture(t),one=await completeJob(first);
  const base={conversationId:human.conversationId,actorRunId:one.delivery.id,operationId:randomUUID(),continue:true,instruction:'修正'};
- for(const extra of [{authorization:auth},{humanRequestId:first.humanRequestId},{deliveryId:one.event.id},{expectedPurposeVersion:0}])await assert.rejects(f.service.conversations.job({...base,...extra}),/別の対象や許可/);
+ for(const extra of [{authorization:auth},{humanRequestId:first.humanRequestId},{deliveryId:one.event.id},{expectedPurposeVersion:0}])await assert.rejects(f.service.conversations.job({...base,...extra}),/旧後継作成/);
+ for(const extra of [{authorization:auth},{humanRequestId:first.humanRequestId},{deliveryId:one.event.id},{expectedPurposeVersion:0}])await assert.rejects(f.service.conversations.followup({conversationId:human.conversationId,actorRunId:one.delivery.id,operationId:randomUUID(),purposeId:first.humanRequestId,instruction:'修正',...extra}));
  delete one.event.decisionRecoveryVersion; // explicit legacy compatibility path
  await f.complete(one.delivery);
  const human2=await f.service.send(human.agentId,{mode:'conversation',requestId:randomUUID(),instruction:'状況を教えて'});await f.submit(human2);
- await assert.rejects(f.service.conversations.job({...base,actorRunId:human2.id}),/今回の正式配送/);
+ await assert.rejects(f.service.conversations.job({...base,actorRunId:human2.id}),/旧後継作成/);
  await assert.rejects(f.service.conversations.decide({conversationId:human.conversationId,actorRunId:human2.id,operationId:randomUUID(),decision:'accept',reason:'結果があるから'}),/今回の正式配送/);
  assert.equal(f.service.data.requests.length,1);
 });

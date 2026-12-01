@@ -133,7 +133,7 @@ test('verified instruction downgrade rejects new job before graph creation',asyn
  await assert.rejects(f.service.conversations.job(args),/起動契約の移行/);
  assert.equal(f.service.data.requests.length,0);assert.equal(f.service.data.runs.length,1);
 });
-test('prepared leader preserves admitted job across restart and adoption; new jobs require adopted startup-v2',async t=>{
+test('prepared leader preserves admitted job across restart and rejects the retired donor writer',async t=>{
  const {f,r,args}=await setup(t),leaderId=f.agents[2].id,donorId=f.agents[3].id;
  const first=await f.service.conversations.job(args);
  const a=f.service.agent(leaderId),b=f.service.agent(donorId);
@@ -150,14 +150,11 @@ test('prepared leader preserves admitted job across restart and adoption; new jo
  await assert.rejects(f.service.conversations.job(next),/担当を利用できません/);
  assert.deepEqual(await f.service.conversations.job(args),first);
  assert.equal(f.service.data.requests.length,1);assert.equal(f.service.data.runs.length,2);
- await f.service.adoptRuntime(leaderId,{operationId:randomUUID(),revision:f.service.agent(leaderId).metadataRevision,replacementRevision:f.service.agent(donorId).metadataRevision||0,replacementAgentId:donorId});
- assert.equal(f.service.agent(leaderId).runtimeUpgrade.state,'adopted');
- assert.equal(f.service.instructionStatus(leaderId).requiresFreshSession,false);
- const second=await f.service.conversations.job(next);assert.notEqual(second.humanRequestId,first.humanRequestId);
- await f.service.tick();assert.equal(f.sent.filter(s=>s.agentId===leaderId).length,1);
- assert.equal(f.service.flow.run(first.runId).id,first.runId);assert.equal(runState(f.service.flow.run(first.runId)),'awaiting_input');
- assert.equal(runState(f.service.flow.run(second.runId)),'queued');
- assert.equal(f.service.conversations.record(r.conversationId).operations.length,2);
+ const before=JSON.stringify(f.service.data);
+ await assert.rejects(f.service.adoptRuntime(leaderId,{operationId:randomUUID(),revision:f.service.agent(leaderId).metadataRevision,replacementRevision:f.service.agent(donorId).metadataRevision||0,replacementAgentId:donorId}),/別Agentとの交換は廃止/);
+ assert.equal(JSON.stringify(f.service.data),before);assert.equal(f.sent.filter(s=>s.agentId===leaderId).length,0);
+ assert.deepEqual(await f.service.conversations.job(args),first);
+ await assert.rejects(f.service.conversations.job(next),/担当を利用できません/);
 });
 test('startup hash migration on restart blocks new jobs while retaining already admitted job',async t=>{
  const {f,r,args}=await setup(t),first=await f.service.conversations.job(args);

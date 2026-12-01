@@ -31,9 +31,9 @@ test('create payload idempotency, lost reply, old launcher and restart never dup
   if(args[1]==='tab'&&args[2]==='create'){creates++;assert.deepEqual(JSON.parse(args.at(-1)),p);if(lose)throw Error('lost response');return JSON.stringify({tabId:'tab',sessionName:'tmux',launchEvidence:agent().runtime.launchEvidence});}
   throw Error('unexpected operation');
  };
- const options={dir,remote};let s=new DirectAgents(options);await s.init({watch:false});t.after(()=>s.close());const w=await s.putWorkshop({name:'fixture',villageConnection:{url:'http://100.64.0.2:15680',cliPath:'/fixture/scripts/village.mjs'},sshHost:'test',baseUrl:'http://test',workplaces:['/tmp']});
+ const options={notifier:{status:()=>({}),enqueue:async()=>{throw Error("unexpected notification");}},dir,remote};let s=new DirectAgents(options);await s.init({watch:false});t.after(()=>s.close());const w=await s.putWorkshop({name:'fixture',villageConnection:{url:'http://100.64.0.2:15680',cliPath:'/fixture/scripts/village.mjs'},sshHost:'test',baseUrl:'http://test',workplaces:['/tmp']});
  const input={workshopId:w.id,cwd:'/tmp',requestId:'profile-create-test',provider:'claude',launchProfile:p};
- cap=false;await assert.rejects(s.create(input),/サポート/);assert.equal(workspaces,0);cap=true;
+ cap=false;await assert.rejects(s.create(input),/対応を確認できません/);assert.equal(workspaces,0);cap=true;
  const [a,b]=await Promise.all([s.create(input),s.create(input)]);assert.equal(a.id,b.id);assert.equal(creates,1);assert.equal(launchReceiptMatches(a,a.launchEvidence),true);
  await assert.rejects(s.create({...input,launchProfile:{...p,effort:'low'}}),/再利用/);
  s.close();s=new DirectAgents(options);await s.init({watch:false});assert.equal((await s.create(input)).id,a.id);assert.equal(creates,1);
@@ -41,17 +41,11 @@ test('create payload idempotency, lost reply, old launcher and restart never dup
 });
 import {fixture} from './inbox-fixture.js';
 import {randomUUID} from 'node:crypto';
-test('adoption keeps queued/history and profile; mismatch refuses; save rollback and receipt retry preserve identity',async t=>{
- const f=await fixture(t),s=f.service,[a,b]=f.agents;
- a.cwd='/fixture';s.data.workshops.push({id:a.workshopId,...a.connection,workplaces:[a.cwd]});Object.assign(b,{workshopId:a.workshopId,location:a.location,projectId:a.projectId,cwd:a.cwd,connection:structuredClone(a.connection),provider:a.provider='claude',launchProfile:p});
- const real=s.observe.bind(s);let valid=false;
- s.observe=async x=>{const snapshot=await real(x);if(x.id===b.id){const receipt={profile:p,workspaceId:b.workspaceId,tabId:b.tabId,sessionName:b.sessionName,sessionId:sid,appliedAt:new Date().toISOString()};x.runtime={...x.runtime,alive:true,agentProviderId:'claude',agentSessionId:sid,launchEvidence:{receipt,startup:valid?{model:p.model,sessionId:sid,source:'startup',observedAt:new Date().toISOString()}:null}};}return snapshot;};
- a.runtimeUpgrade={state:'prepared'};
- const r=await s.send(a.id,{instruction:'queued unchanged',requestId:randomUUID()});const x={operationId:randomUUID(),revision:0,replacementRevision:0,replacementAgentId:b.id};
- await assert.rejects(s.adoptRuntime(a.id,x),/launchProfile/);valid=true;
- const save=s.save.bind(s);s.save=async()=>{if(a.runtimeMigrations?.length)throw Error('profile save failure');await save();};
- await assert.rejects(s.adoptRuntime(a.id,x),/profile save failure/);assert.equal(a.launchProfile,undefined);assert.deepEqual(b.launchProfile,p);s.save=save;
- const receipt=await s.adoptRuntime(a.id,x);assert.deepEqual(a.launchProfile,p);assert.equal(s.flow.run(r.id).agentId,a.id);assert.equal(f.sent.length,0);assert.deepEqual(await s.adoptRuntime(a.id,x),receipt);
+test('removed donor adoption cannot transfer a launch profile or change queued history',async t=>{
+ const f=await fixture(t),s=f.service,[a,b]=f.agents;a.inputEnvelope={mode:'legacy'};b.provider='claude';b.launchProfile=p;
+ const r=await s.send(a.id,{instruction:'queued unchanged',requestId:randomUUID()}),before=JSON.stringify(s.data);
+ await assert.rejects(s.adoptRuntime(a.id,{operationId:randomUUID(),revision:0,replacementRevision:0,replacementAgentId:b.id,handover:'old exchange'}),/別Agentとの交換は廃止/);
+ assert.equal(JSON.stringify(s.data),before);assert.equal(a.launchProfile,undefined);assert.deepEqual(b.launchProfile,p);assert.equal(s.flow.run(r.id).agentId,a.id);assert.equal(f.sent.length,0);
 });
 test('dispatch holds missing profile observation and releases only a fresh matching observation',async t=>{
  const f=await fixture(t),s=f.service,a=f.agents[0],observe=s.observe.bind(s);a.launchProfile=p;let valid=false;

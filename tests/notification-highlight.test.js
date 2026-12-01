@@ -80,3 +80,14 @@ test('prepared request notification key survives same-work continuation and hist
  assert.deepEqual(notificationEntries(d.data),before);
  assert.equal(d.reviewStates({})[a.id].unreviewed,false);
 });
+
+ test('request read revision uses canonical delivery receipt and retains legacy read compatibility',async t=>{
+ const {d,a}=await setup(t),base=d.reviewStates({})[a.id].revision;
+ const q={id:'receipt',rootWorkId:'receipt',requestGraph:{nodes:[{id:'receipt',state:{kind:'active'}}]},finalAgentId:a.id,notification:{messageId:'request:receipt',status:'pending'}};d.data.requests.push(q);
+ const expected=[{agentId:a.id,key:'request:receipt'}];assert.deepEqual(notificationEntries(d.data),expected);
+ const revision=d.reviewStates({})[a.id].revision;assert.notEqual(revision,base);
+ for(const status of ['attempting','sent','suppressed','delivery_unknown']){q.notification.status=status;assert.deepEqual(notificationEntries(d.data),expected);assert.equal(d.reviewStates({})[a.id].revision,revision);}
+ q.notification={id:'request:receipt',status:'sent'};assert.deepEqual(notificationEntries(d.data),expected);
+ q.notification.messageId='request:other';assert.deepEqual(notificationEntries(d.data),[]);
+ delete q.notification.messageId;q.conversationId='conversation';assert.deepEqual(notificationEntries(d.data),[]);
+ });

@@ -65,12 +65,12 @@ test('followup and continue use root assignee after leader edits; results return
  await d.putProject({revision:p.revision,leaderAgentId:f.agents[3].id},p.id);
  await assert.rejects(d.conversations.job({...args(one),instruction:'修正',continue:true,assigneeAgentId:f.agents[3].id}),/担当指定/);
  const next=await d.conversations.followup({conversationId:human.conversationId,actorRunId:one.delivery.id,operationId:randomUUID(),purposeId:first.purposeId,instruction:'元担当で修正'});
- assert.equal(next.assigneeAgentId,f.agents[2].id);
+ assert.equal(rootNode(d.flow.root(next.humanRequestId)).assignee,f.agents[2].id);
  await f.complete(one.delivery);
  const two=await completeJob(next);
 
- const third=await d.conversations.job({conversationId:human.conversationId,actorRunId:two.delivery.id,operationId:randomUUID(),continue:true,instruction:'引継ぎ先へ残作業'});
- assert.equal(third.assigneeAgentId,f.agents[2].id);
+ const third=await d.conversations.followup({conversationId:human.conversationId,actorRunId:two.delivery.id,operationId:randomUUID(),purposeId:first.purposeId,instruction:'元担当へ残作業'});
+ assert.equal(rootNode(d.flow.root(third.humanRequestId)).assignee,f.agents[2].id);
  assert.equal(rootNode(d.flow.root(third.humanRequestId)).recipient.conversationId,human.conversationId);
  await f.complete(two.delivery);
  const three=await completeJob(third);
@@ -95,23 +95,16 @@ test('runtime startup2/3 contracts remain byte-identical to integration base',()
  // Only work policy changes; startup bodies are copied verbatim.
  const current=execFileSync('cat',['server/agent-rules.mjs'],{encoding:'utf8'});
  for(const method of ['startup','startup3']){const extract=s=>s.slice(s.indexOf(' '+method+'(){'),s.indexOf('\n }',s.indexOf(' '+method+'(){'))+3);assert.equal(extract(current),extract(original));}
- assert(new AgentRules('http://127.0.0.1:15710').work('x').includes('assigneeAgentId'));
+ assert(new AgentRules('http://127.0.0.1:15710').work('x').includes('--assignee'));
 });
 
 
-test('human-authorized root reassignment is retained by later continuation, without selecting child work',async t=>{
- const {f,d,h,input,leader}=await setup(t),job=await d.conversations.job(input());await f.complete(h);
+test('continuation cannot reassign a root or select child work',async t=>{
+ const {f,d,h,input}=await setup(t),job=await d.conversations.job(input());await f.complete(h);
  await d.tick();const r=d.flow.run(job.runId);await f.submit(r);await f.complete(r,'failed');
- const q=d.flow.root(job.humanRequestId),w=rootNode(q);
- const current=await d.flow.continue({humanRequestId:q.id,workId:w.id,revision:q.revision,operationId:randomUUID(),agentId:f.agents[3].id,instruction:'人間の担当変更による再開'},true);
- assert.equal(rootNode(q).assignee,f.agents[3].id);await d.tick();await f.submit(current);
- await d.flow.finish({humanRequestId:q.id,workId:w.id,runId:current.id,operationId:randomUUID(),inputs:d.flow.inputs(q.id,w.id).filter(i=>!i.handledBy&&i.attempts.includes(current.id)).map(i=>i.id),results:[]});await f.complete(current);
- const c=d.conversations.record(h.conversationId);
- // The earlier failure report is delivered first, then the new formal result.
- for(const event of c.deliveries.filter(e=>e.kind==='attention')){const report=d.flow.run(event.runId);await f.submit(report);await f.complete(report);}
- const delivery=d.flow.run(c.deliveries.findLast(e=>e.humanRequestId===q.id&&e.kind==='result').runId);await f.submit(delivery);
- await leader(f.agents[2].id);
- const next=await d.secretaryCommands.followup(delivery.id,job.purposeId,'同じ実担当へ修正');assert.equal(next.assigneeAgentId,f.agents[3].id);
+ const q=d.flow.root(job.humanRequestId),w=rootNode(q),before=JSON.stringify(d.data.requests),runs=d.data.runs.length;
+ await assert.rejects(d.flow.continue({humanRequestId:q.id,workId:w.id,revision:q.revision,operationId:randomUUID(),agentId:f.agents[3].id,instruction:'別担当へ再開'},true),/同じ仕事・担当/);
+ assert.equal(JSON.stringify(d.data.requests),before);assert.equal(d.data.runs.length,runs);assert.equal(w.assignee,f.agents[2].id);
 });
 test('explicit order rollback can retry once without duplicate work or changed recipient',async t=>{
  const {f,d,input}=await setup(t),x=input({assigneeAgentId:f.agents[3].id}),save=d.save.bind(d);let fail=true;
