@@ -2,23 +2,22 @@ import {recoveryBinding} from './recovery-report.mjs';
 import {createHash} from 'node:crypto';
 import {addressedScope} from './conversation-input-scope.mjs';
 import {continuationBasis} from './state/run.ts';
-import {correlate,terminalBoundary,executionBoundary} from './runtime-events.mjs';
+import {correlate,executionBoundary} from './runtime-events.mjs';
 // Execution ownership is distinct from artifact processes. Never inspect or kill
 // background Web/training processes to decide whether this managed turn has ended.
 export function continuationBoundary(r,snapshot,status,agent){
- const basis=r&&continuationBasis(r.runModel);
- if(!basis||!snapshot?.available||snapshot.incompleteTail||snapshot.more||!status?.alive||status.permissionRequest||!executionBoundary(snapshot,status).ready)return false;
- if(snapshot.sessionId!==status.agentSessionId)return false;
- if(basis==='before-dispatch')return snapshot.turns.length===0||terminalBoundary(snapshot,status);
+ const basis=r&&continuationBasis(r.runModel),evidence=executionBoundary(snapshot,status);
+ if(!basis||!evidence.ready)return false;
+ if(basis==='before-dispatch')return snapshot.turns.length===0||evidence.terminal;
  const input=r.runModel.facts.findLast(f=>f.type==='input');
  const migration=agent?.runtimeMigrations?.at(-1),binding=migration?.closedExecutions?.find(e=>e.runId===r.id);
  if(migration?.agentId===agent?.id&&migration.newRuntime?.workspaceId===agent.workspaceId&&binding&&binding.factsDigest===createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')&&binding.outcome===r.runModel.state.outcome){
   // The former managed runtime was proven closed before this same-Agent swap.
   // Artifact processes are not part of that proof. The replacement is observed now.
   if(snapshot.initialInputReady&&agent.initialInput)return snapshot.turns.length===0;
-  if(agent.launchReceipt?.workspaceId===agent.workspaceId)return terminalBoundary(snapshot,status);
+  if(agent.launchReceipt?.workspaceId===agent.workspaceId)return evidence.terminal;
  }
- return terminalBoundary(snapshot,status)&&snapshot.sessionId===input.sessionId&&correlate(r,snapshot).state===(r.runModel.state.outcome==='normal'?'completed':r.runModel.state.outcome);
+ return evidence.terminal&&snapshot.sessionId===input.sessionId&&correlate(r,snapshot).state===(r.runModel.state.outcome==='normal'?'completed':r.runModel.state.outcome);
 }
 // Read-only explanation shared by UI and secretary status. Saved facts establish
 // what was observed; only a fresh native boundary can offer an actual followup.
