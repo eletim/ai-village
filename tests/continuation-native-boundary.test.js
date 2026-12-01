@@ -7,7 +7,7 @@ import {executionBoundary} from '../server/runtime-events.mjs';
 import {continuationBoundary} from '../server/purpose-continuation.mjs';
 import {SelfCheck,reconcileEpisodes} from '../server/self-check.mjs';
 
-for(const outcome of ['failed','completed'])test('OFF project: stale busy with exact '+outcome+' native turn continues through ordinary followup once',async t=>{
+for(const outcome of ['failed','interrupted','completed'])test('OFF project: stale busy with exact '+outcome+' native turn continues through ordinary followup once',async t=>{
  const {f,human,first}=await purposeFixture(t),d=f.service;
  const p=d.project(d.agent(human.agentId).projectId);await d.putProject({revision:p.revision,externalNotifications:false},p.id);assert.equal(d.project(p.id).externalNotifications,false);
  await d.tick();const leader=d.flow.run(first.runId);await f.submit(leader);if(outcome==='completed')await d.flow.finish({humanRequestId:leader.humanRequestId,workId:leader.workId,runId:leader.id,operationId:randomUUID(),inputs:d.flow.inputs(leader.humanRequestId,leader.workId).map(i=>i.id),results:[]});await f.complete(leader,outcome);

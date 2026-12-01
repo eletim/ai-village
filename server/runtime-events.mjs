@@ -65,21 +65,23 @@ export function correlate(run,snapshot){
  return {...ownedTurn(run,turn,candidates[0],snapshot),inputId:candidates[0].id};
 }
 
-// A terminal boundary only releases stale busy when no newer native input exists.
-export function terminalBoundary(snapshot,status){
- if(!snapshot.available||snapshot.incompleteTail||!status.alive||!status.agentSessionId||snapshot.sessionId!==status.agentSessionId)return false;
- const t=snapshot.turns.at(-1);
- return !!t&&['completed','failed','interrupted'].includes(t.state)&&Number.isFinite(t.completionOffset)&&
-  snapshot.inputs.every(i=>Number.isFinite(i.offset)&&i.offset<=t.completionOffset)&&
-  !snapshot.turns.some(other=>other!==t&&(other.state==='running'||other.offset>t.completionOffset));
-}
-
-// Native closure outranks a stale busy hook, but never a permission prompt,
-// incomplete feed, different session, or a newer native input.
-export function executionBoundary(snapshot,status){
+// Interpret current transport/native evidence once. Closure, activity and input
+// readiness have different meanings; none grants authority or completes a work.
+export function executionBoundary(snapshot,status,{freshClaude=false,setupRequired=false,previousSession=null}={}){
  const available=!!snapshot?.available&&!snapshot.incompleteTail&&!snapshot.more&&!!status?.alive&&snapshot.sessionId===status.agentSessionId;
- const terminal=available&&!status.permissionRequest&&terminalBoundary(snapshot,status);
- const staleBusy=terminal&&status.cliState==='busy';
- const ready=!status?.permissionRequest&&(['idle','ready-for-review'].includes(status?.cliState)||staleBusy);
- return {available,terminal,ready,staleBusy,reason:staleBusy?'stale-busy-after-native-terminal':!available?'native-boundary-unconfirmed':status.permissionRequest?'permission-required':'native-observed'};
+ const latest=snapshot?.turns?.at(-1),inputs=snapshot?.inputs||[],turns=snapshot?.turns||[];
+ const pending=!!status?.permissionRequest||setupRequired||['needs-input','waiting-for-input','waiting-for-permission'].includes(status?.cliState);
+ const newerInput=!!latest&&Number.isFinite(latest.completionOffset)&&inputs.some(i=>!Number.isFinite(i.offset)||i.offset>latest.completionOffset);
+ const running=turns.some(t=>t.state==='running');
+ const terminal=available&&!!status.agentSessionId&&!!latest&&['completed','failed','interrupted'].includes(latest.state)&&Number.isFinite(latest.completionOffset)&&!newerInput&&!running&&
+  !turns.some(t=>t!==latest&&t.offset>latest.completionOffset);
+ const process=status?.alive&&pending?'alive':!status?.alive||status.cliState==='inactive'?'absent':!status.cliState||status.cliState==='unknown'?'unknown':'alive';
+ const sessionConflict=!!(snapshot?.sessionId&&status?.agentSessionId&&snapshot.sessionId!==status.agentSessionId);
+ const missing=sessionConflict||(!available&&!freshClaude)||!!snapshot?.incompleteTail||!!snapshot?.more||!!(previousSession&&!snapshot?.sessionId)||newerInput;
+ const activity=pending?'input-needed':process!=='alive'||missing?'unknown':running?'running':terminal||['idle','ready-for-review'].includes(status.cliState)?'idle':status.cliState==='busy'?'running':'unknown';
+ const staleBusy=terminal&&!pending&&status.cliState==='busy';
+ const ready=available&&process==='alive'&&!pending&&!running&&!newerInput&&(['idle','ready-for-review'].includes(status.cliState)||staleBusy);
+ return {available,terminal,ready,staleBusy,process,activity,reason:staleBusy?'stale-busy-after-native-terminal':!available?'native-boundary-unconfirmed':pending?'permission-required':'native-observed'};
 }
+// Read-only compatibility for existing callers; no independent interpretation.
+export const terminalBoundary=(snapshot,status)=>executionBoundary(snapshot,status).terminal;
