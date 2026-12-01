@@ -1,3 +1,4 @@
+import {recoveryBinding} from './recovery-report.mjs';
 import {accepted,runState} from './run-lifecycle.mjs';
 import {purposeView} from './conversation-purpose.mjs';
 import {rootNode} from './unified-requests.mjs';
@@ -64,6 +65,7 @@ export function addressedScope(d,r,action,workId){
 // the work inbox points back to the accepted conversation input.
 export function inputScopesIntact(d,r){
  try{
+  recoveryBinding(d,r);
   if(r.conversationSource?.kind==='agent'){
    const {scope}=addressedBinding(d,r);
    addressedScope(d,r,scope?.actions?.[0],scope?.workId);
@@ -73,6 +75,7 @@ export function inputScopesIntact(d,r){
    for(const input of w.inbox||[]){
     if(!input.attempts.includes(r.id)||input.handledBy||input.retiredBy)continue;
     const actor=d.flow.run(input.source?.actorRunId);
+    if(actor)recoveryBinding(d,actor,{followup:true,purpose:q.purposeId||q.id});
     if(actor?.conversationSource?.kind==='agent')addressedScope(d,actor,input.source.operation,w.id);
    }
   }

@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {purposeFixture} from './purpose-fixture.js';
+import {recoveryBinding} from '../server/recovery-report.mjs';
+import {inputScopesIntact} from '../server/conversation-input-scope.mjs';
+import {VillageNotifier} from '../server/notifier.mjs';
+async function setup(t,{instruction=true}={}){
+ const x=await purposeFixture(t),{f,first,human}=x,s=f.service;
+ for(const p of [...s.data.projects])await s.putProject({revision:p.revision,externalNotifications:false},p.id);
+ const p=await s.putProject({requestId:randomUUID(),name:'Recovery OFF'});await s.putProject({revision:p.revision,externalNotifications:false,leaderAgentId:null},p.id);
+ assert(s.data.projects.every(p=>p.externalNotifications===false));
+ f.agents[1].projectId=p.id;f.agents[3].projectId=p.id;
+ const source=await s.send(f.agents[1].id,{mode:'conversation',requestId:randomUUID(),instruction:'対象Projectの基盤不整合を調査し元秘書へ復旧情報を届けてください'});await f.submit(source);
+ const origin=await s.secretaryCommands.order(source.id,'基盤読取',f.agents[3].id);await f.complete(source);await s.tick();const wr=s.flow.run(origin.runId);await f.submit(wr);await s.flow.finish({humanRequestId:wr.humanRequestId,workId:wr.workId,runId:wr.id,operationId:randomUUID(),inputs:s.flow.inputs(wr.humanRequestId,wr.workId).filter(i=>!i.handledBy).map(i=>i.id),results:[]});await f.complete(wr);
+ const c=s.conversations.record(source.conversationId),event=c.deliveries.find(e=>e.humanRequestId===origin.humanRequestId),actor=s.flow.run(event.runId);await f.submit(actor);
+ const target={action:'report-only',projectId:s.flow.root(first.humanRequestId).projectId,workId:first.workId,quote:source.instruction,...(instruction?{recipientHumanRunId:human.id,recipientQuote:human.instruction}:{})};
+ const input={conversationId:c.id,actorRunId:actor.id,operationId:randomUUID(),instruction:'継続境界の確認結果です。元の人間指示と後着を自分で確認してください。',target};
+ return {...x,s,source,origin,c,actor,input};
+}
+test('report uses existing queue once, OFF reply, ordinary followup preserves recipient permission',async t=>{
+ const {f,s,first,actor,input}=await setup(t);const prior=s.flow.run(first.runId);await f.submit(prior);await f.complete(prior,'interrupted');
+ // Clear the ordinary attention delivery before the information report.
+ const attention=s.data.conversations.flatMap(c=>c.deliveries).find(e=>e.humanRequestId===first.humanRequestId&&e.kind==='attention');if(attention){const r=s.flow.run(attention.runId);await f.submit(r);await f.complete(r);}
+ const auth=JSON.stringify(s.flow.root(first.humanRequestId).requestedBy.authorization);
+ const sent=await s.conversations.input(input);assert.deepEqual(await s.conversations.input({...input,operationId:randomUUID()}),sent);
+ const r=s.flow.run(sent.runId);assert(recoveryBinding(s,r));await f.complete(actor);await s.tick();await f.submit(r);
+ for(const fn of [()=>s.secretaryCommands.order(r.id,'new'),()=>s.secretaryCommands.withdraw(r.id,undefined,'cancel'),()=>s.secretaryCommands.accept(r.id,'accept'),()=>s.conversations.input({...input,actorRunId:r.id,conversationId:r.conversationId,operationId:randomUUID()})])await assert.rejects(fn,/復旧連絡/);
+ const next=await s.secretaryCommands.followup(r.id,undefined,'元人間依頼の未完了分だけ続ける');assert.equal(next.workId,first.workId);assert.equal(JSON.stringify(s.flow.root(first.humanRequestId).requestedBy.authorization),auth);
+ const n=new VillageNotifier({dir:s.dir,environment:{VILLAGE_OFFICE_URL:'http://village.test/agents'}});await n.init();n.deliveryGate=s.notifier.deliveryGate;let sends=0;n.send=async()=>{sends++;throw Error('禁止');};s.notifier=n;
+ await f.complete(r);assert.equal(r.notification.reason,'project-external-notifications-disabled');assert.equal(sends,0);assert(s.conversations.get(input.conversationId).addressedInputs.find(x=>x.runId===r.id)?.answer);
+ await s.tick();await f.submit(s.flow.run(next.runId));assert.equal(s.flow.run(next.runId).runModel.state.kind,'running');
+ await f.restart();const fresh=f.service;assert.deepEqual(await fresh.conversations.input(input),sent);await assert.rejects(fresh.conversations.input({...input,operationId:randomUUID()}),/実行中/);
+ assert.equal(fresh.data.conversations.flatMap(c=>c.deliveries).filter(e=>e.material?.recoveryReport).length,1);
+});
+test('status-only arrival cannot grant followup; receipt, permission, cancellation and pending input fail closed',async t=>{
+ const {f,s,first,actor,input}=await setup(t,{instruction:false});const sent=await s.conversations.input(input),r=s.flow.run(sent.runId);
+ assert(inputScopesIntact(s,r));await f.complete(actor);await s.tick();await f.submit(r);
+ await assert.rejects(s.secretaryCommands.followup(r.id,undefined,'再開'),/既存人間指示/);
+ const q=s.flow.root(first.humanRequestId),old=q.requestedBy.authorization.quote;q.requestedBy.authorization.quote+='変更';assert(!inputScopesIntact(s,r));q.requestedBy.authorization.quote=old;
+ const from=s.conversations.record(input.conversationId),op=from.operations.find(o=>o.id===input.operationId);op.recoveryReport.targetWorkId='other';assert(!inputScopesIntact(s,r));op.recoveryReport.targetWorkId=first.workId;
+ const origin=s.flow.root(op.recoveryReport.originRequestId),w=origin.requestGraph.nodes[0],state=w.state;w.state={kind:'withdrawn'};assert(!inputScopesIntact(s,r));w.state=state;
+ await s.send(actor.agentId,{mode:'conversation',requestId:randomUUID(),instruction:'新しい判断が必要です'});assert(!inputScopesIntact(s,r));
+});
+test('source human, forged quote and arbitrary actions cannot authorize report forwarding',async t=>{
+ const {s,source,input}=await setup(t);
+ await assert.rejects(s.conversations.input({...input,actorRunId:source.id}),/実行中/);
+ await assert.rejects(s.conversations.input({...input,target:{...input.target,quote:'偽の許可'}}),/引用/);
+ await assert.rejects(s.conversations.input({...input,target:{...input.target,actions:['continue']}}),/引数/);
+});
+
+test('report does not satisfy humanAfter, raw mutation is restricted, target status is bounded',async t=>{
+ const {f,s,first,completeJob,actor,input}=await setup(t);
+ const result=await completeJob(first);await s.secretaryCommands.accept(result.delivery.id,'完了確認');await f.complete(result.delivery);
+ const sent=await s.conversations.input(input);await f.complete(actor);await s.tick();const r=s.flow.run(sent.runId);await f.submit(r);
+ await assert.rejects(s.secretaryCommands.followup(r.id,undefined,'reportを新指示と扱う'),/対象判断より後/);
+ const raw={conversationId:r.conversationId,actorRunId:r.id,operationId:randomUUID(),humanRequestId:first.humanRequestId,authorization:s.flow.root(first.humanRequestId).requestedBy.authorization,instruction:'操作'};
+ await assert.rejects(s.conversations.amend(raw),/復旧連絡/);await assert.rejects(s.conversations.job(raw),/復旧連絡/);
+ await assert.rejects(s.conversations.decide({...raw,decision:'accept',reason:'採用'}),/復旧連絡/);
+ const status=await s.secretaryCommands.status(r.id);assert.equal(status.purposes.length,1);assert.equal(status.purposes[0].id,first.humanRequestId);
+ const ref=r.conversationSource.recoveryReport;delete r.conversationSource.recoveryReport;assert(!inputScopesIntact(s,r));await assert.rejects(s.conversations.job({...raw,operationId:randomUUID()}),/receipt/);r.conversationSource.recoveryReport=ref;
+});
+
+test('queued continuation rechecks source cancellation and recipient permission',async t=>{
+ const {f,s,first,actor,input}=await setup(t),prior=s.flow.run(first.runId);await f.submit(prior);await f.complete(prior,'interrupted');
+ const att=s.data.conversations.flatMap(c=>c.deliveries).find(e=>e.humanRequestId===first.humanRequestId&&e.kind==='attention');if(att){const r=s.flow.run(att.runId);await f.submit(r);await f.complete(r);}
+ const sent=await s.conversations.input(input);await f.complete(actor);await s.tick();const r=s.flow.run(sent.runId);await f.submit(r);
+ const next=await s.secretaryCommands.followup(r.id,undefined,'既存人間指示の未完了分');
+ const g=s.conversations.record(input.conversationId).operations.find(o=>o.id===input.operationId).recoveryReport;
+ const origin=s.flow.root(g.originRequestId);origin.requestGraph.nodes[0].state={kind:'withdrawn'};
+ await f.complete(r);await s.tick();const queued=s.flow.run(next.runId);assert.equal(queued.runModel.state.reason,'dispatch-boundary-changed');assert(!queued.runModel.facts.some(f=>f.type==='input'));
+});
+
+test('saved later normal conversation does not permanently revoke provenance',async t=>{
+ const {f,s,source,actor,input}=await setup(t,{instruction:false});const sent=await s.conversations.input(input);await f.complete(actor);const r=s.flow.run(sent.runId);
+ // Pure saved-provenance check, not a second live model execution.
+ const h=structuredClone(source);h.id=randomUUID();h.conversationSequence=actor.conversationSequence+1;h.runModel.state={kind:'running'};s.data.runs.push(h);
+ assert.throws(()=>recoveryBinding(s,r),/未処理/);h.runModel.state=structuredClone(source.runModel.state);assert(recoveryBinding(s,r));s.data.runs.pop();
+ await s.tick();await f.submit(r);await f.complete(r);assert(s.conversations.get(r.conversationId).runs.find(x=>x.id===r.id).humanAnswer);
+});
