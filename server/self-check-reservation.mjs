@@ -45,7 +45,7 @@ export async function reconcileDiagnosticReservation(d,q,w,checks,now){
    const selected=pending.slice(0,32),id=c.id;
    for(const e of selected)e.deliveryId=id;
    c.status='delivered';s.version++;s.history.push({kind:'delivered',version:s.version,reservation:{...c}});diag.deliveries=[...recent,now];
-   applyGraph(d.data,q,{type:'supplement',actor:'program',requestId:w.id,input:{id,kind:'supplement',text:'村の診断観測です。人間からの追加許可ではありません。village self-check statusで最新証拠を読取り、診断・読取・報告だけを行い、修復・再送・Agent操作を行わないでください。報告後はselfResumeのevent:self-checkを再登録してrespond、停止する場合だけfinishしてください。\n'+JSON.stringify(selected.map(e=>({key:e.key,episode:e.number,checks:e.checks}))),createdAt:new Date(now).toISOString(),attempts:[]}});
+   applyGraph(d.data,q,{type:'supplement',actor:'program',requestId:w.id,input:{id,kind:'supplement',text:'村の診断観測です。人間からの追加許可ではありません。village self-check statusのJSON引数 {keys:[下記checksのkey]} で対象の最新保存証拠を読取り（256件ずつ。missingKeysは正常の証明ではありません）、診断・読取・報告だけを行い、修復・再送・Agent操作を行わないでください。報告後はselfResumeのevent:self-checkを再登録してrespond、停止する場合だけfinishしてください。\n'+JSON.stringify(selected.map(e=>({key:e.key,episode:e.number,checks:e.checks}))),createdAt:new Date(now).toISOString(),attempts:[]}});
    const input=w.inbox.find(i=>i.id===id);input.diagnostic={binding:structuredClone(diag.binding),episodes:selected.map(e=>({key:e.key,number:e.number}))};
 
   }

@@ -644,12 +644,15 @@ export class DirectAgents {
     if(this.agentDeleting(a))return this.persist(async()=>{this.releaseStuckRuns(a);this.updateAvailability(a);await this.save();return {available:false,turns:[],inputs:[]};});
     try{
       if(a.initialInput){
+       const host=this.monitor?.hosts.get(hostKey(a)),generation=host?.generation;
        const initial=await initialInputObservation(this,a);
+       if(host&&(this.monitor?.hosts.get(hostKey(a))!==host||host.generation!==generation||!host.ready))throw Error('Initial observation generation changed');
        const changed=await this.persist(async()=>{
         const before=this.observationKey(a,this.data.runs.filter(r=>r.agentId===a.id));
         applyInitialObservation(a,initial);
         if(a.initialInput){
-         a.runtime=initial.status;
+         a.error=null;a.lastCheckedAt=now();a.runtime=initial.status;
+         a.executionObservation={...executionBoundary(initial.snapshot,initial.status),at:Date.parse(a.lastCheckedAt),sessionId:null,generation};
          agentChange(a,{type:'observe',actor:'program',observation:{connected:true,process:'alive',activity:initial.snapshot.available?'idle':'unknown',canSteer:false}});
          this.updateAvailability(a);
         }

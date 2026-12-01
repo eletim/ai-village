@@ -35,11 +35,25 @@ export function conversationContext(view,actorRunId){
   deliveries:(view.deliveries||[]).map(d=>({id:d.id,humanRequestId:d.humanRequestId,kind:d.kind,material:ref('delivery',d.id)})),
   omittedContent:{historyText:true,pastDeliveryMaterials:true,otherPurposeObjectives:true,semanticSummary:false,
    instruction:'索引は要約ではありません。過去の合意・制約は省略されています。目的を判断・変更する前に関係するturn/purpose/deliveryをreadで取得してください。対象が特定できない場合は全humanInputsを取得してください。取得不能を許可や制約なしとみなさないでください。',
+   batchRead:'関連資料は同じreadへ最大16個の {kind,id} 配列で一括取得できます。',
    read:{conversationId:view.id,actorRunId,kind:'turn|purpose|delivery|relay',id:'索引のID'}}
  });
 }
-export function conversationMaterial(view,actorRunId,{kind,id}={}){
+// Material needs the work/decision facts, not repeated UI headings, names or
+// truncated copies of the objective. Original prose and all decisions stay below.
+const pick=(value,keys)=>value&&Object.fromEntries(keys.filter(k=>value[k]!==undefined).map(k=>[k,value[k]]));
+const materialLifecycle=value=>value&&{...pick(value,['code','label','reason','next','questionText','leaderQuestionText','explanation']),
+ ...(value.execution?{execution:pick(value.execution,['workId','runId','deliveryRunId','humanApproval','code','label','reason','next','explanation'])}:{})};
+export function conversationMaterial(view,actorRunId,selector={}){
  boundary(view,actorRunId);
+ if(Array.isArray(selector)){
+  if(!selector.length||selector.length>16||selector.some(s=>!s||Array.isArray(s)||typeof s!=='object'))fail('資料は1〜16個の {kind,id} を指定してください',400);
+  if(new Set(selector.map(s=>JSON.stringify([s.kind,s.id]))).size!==selector.length)fail('同じ資料を重複指定しないでください',400);
+  const materials=[];let total=0;
+  for(const s of selector){const material=conversationMaterial(view,actorRunId,s);total+=bytes(material);if(total>128*1024)fail('資料が128KiBを超えます。個別readで全文を取得してください',413);materials.push(material);}
+  return {conversationId:view.id,actorRunId,materials,complete:true};
+ }
+ const {kind,id}=selector||{};
  if(typeof id!=='string'||!id)fail('取得する資料のIDが必要です',400);
  let value;
  if(kind==='relay')value=(view.relayInbox||[]).find(e=>e.id===id);
@@ -47,10 +61,11 @@ export function conversationMaterial(view,actorRunId,{kind,id}={}){
  else if(kind==='delivery')value=(view.deliveries||[]).find(d=>d.id===id);
  else if(kind==='purpose'){
   const group=purposeGroups(view).find(p=>p.id===id);
-  if(group)value={id,objective:group.root.instruction,authorization:group.root.authorization,
+  if(group)value={id,objective:group.root.instruction,authorization:group.root.authorization,purpose:group.last.purpose&&{...group.last.purpose,decision:group.last.purpose.decision?{id:group.last.purpose.decision.id,state:group.last.purpose.decision.state,detailsRef:'decisions'}:null},
    // Exact duplicate bodies are represented once in this response, never omitted
    // because another session or earlier turn is presumed to have read them.
-   jobs:group.jobs.map(({instruction,authorization,purpose,...job})=>({...job,
+   jobs:group.jobs.map(({instruction,authorization,purpose,lifecycle,...job})=>({...job,
+    lifecycle:materialLifecycle(lifecycle),
     ...(instruction===group.root.instruction?{instructionRef:'objective'}:{instruction}),
     ...(JSON.stringify(authorization)===JSON.stringify(group.root.authorization)?{authorizationRef:'authorization'}:{authorization}),
     purposeId:purpose?.id||id})),
