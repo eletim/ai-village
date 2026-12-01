@@ -8,7 +8,7 @@ export function notificationEntries(data){
   ...data.runs.filter(r=>conversationNotificationTarget(data,r)).map(r=>({agentId:r.agentId,key:'conversation-answer:'+r.id})),
   // Prepared request notifications survive same-work continuation. Their IDs
   // and original answer authorship do not change with later work/ownership.
-  ...(data.requests||[]).filter(q=>!q.conversationId&&q.notification?.id==='request:'+q.id).map(q=>({agentId:data.runs.find(r=>r.id===q.finalRunId)?.agentId||q.finalAgentId,key:'request:'+q.id})),
+  ...(data.requests||[]).filter(q=>!q.conversationId&&(q.notification?.messageId??q.notification?.id)==='request:'+q.id).map(q=>({agentId:data.runs.find(r=>r.id===q.finalRunId)?.agentId||q.finalAgentId,key:'request:'+q.id})),
  ];
 }
 // Translate only a provably current old read receipt, in the existing field.
