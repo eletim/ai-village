@@ -72,16 +72,19 @@ export class Conversations {
   this.relayService.validate();
  }
  pendingForAgent(id){const ids=new Set((this.d.data.conversations||[]).filter(c=>c.agentId===id).map(c=>c.id));return this.d.flow.requests.some(q=>ids.has(q.conversationId)&&(q.integrity||['active','submitted'].includes(rootNode(q).state.kind)||q.purposeId&&!SETTLED_JOB_CODES.includes(conversationJob(this.d.data,q).code)))||this.d.data.runs.some(r=>ids.has(r.conversationId)&&['queued','sent','running'].includes(r.runModel.state.kind));}
- async read(id,actorRunId){
+ async readView(id,actorRunId){
   const c=this.record(id),r=actorRunId&&this.d.data.runs.find(r=>r.id===actorRunId&&r.conversationId===id&&r.agentId===c.agentId);
   // An Agent can call get before the event monitor has observed its first input.
   // Refresh only a dispatched, still-unbound run; never reopen terminal unknowns.
   if(r&&r.runModel.state.kind==='sent'&&!accepted(r))await this.d.locked(c.agentId,()=>this.d.observe(this.d.agent(c.agentId)));
-  const current=this.currentActor(r);const view=this.get(id,current?.id||actorRunId);return actorRunId?conversationContext(view,current?.id||actorRunId):view;
+  const current=this.currentActor(r);return this.get(id,current?.id||actorRunId);
+ }
+ async read(id,actorRunId){
+  const view=await this.readView(id,actorRunId);return actorRunId?conversationContext(view,this.currentActor(this.d.flow.run(actorRunId)).id):view;
  }
  async material(id,actorRunId,selector){
   if(!actorRunId)fail('現在の会話runを指定してください',403);
-  await this.read(id,actorRunId);const current=this.currentActor(this.d.flow.run(actorRunId));return conversationMaterial(this.get(id,current.id),current.id,selector);
+  const view=await this.readView(id,actorRunId),current=this.currentActor(this.d.flow.run(actorRunId));return conversationMaterial(view,current.id,selector);
  }
  get(id,actorRunId){
   const c=this.record(id),all=this.d.data.runs.filter(r=>r.conversationId===id);
