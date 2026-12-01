@@ -15,6 +15,6 @@ export const projectState=data=>({...data,agents:data.agents.map(projectAgent),r
 export function apiValue(value){
  if(Array.isArray(value))return value.map(apiValue);
  if(!value||typeof value!=='object')return value;
- const fields=value.integrity?{}:value.runModel?runView(value.runModel):value.agentModel?agentControls(value):value.requestModel?requestView(value.requestModel):{};
+ const fields=value.integrity?{}:value.runModel?runView(value.runModel):value.agentModel&&!Object.hasOwn(value,'state')?agentControls(value):value.requestModel?requestView(value.requestModel):{};
  return Object.fromEntries(Object.entries({...value,...(value.requestModel?{requestModel:value.requestModel}:{}),...fields,...integrityView(value)}).map(([k,v])=>[k,apiValue(v)]));
 }
