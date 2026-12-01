@@ -1,7 +1,6 @@
 import {diagnosticReports} from './diagnostic-reports.mjs';
 import {diagnosticRegistration} from './diagnostic-purpose.mjs';
 import {inputScope,addressedScope,resolveInput,resolveInformation,inputContext,informationText} from './conversation-input-scope.mjs';
-import {initialInputObservation} from './initial-input.mjs';
 import {continuationBoundary} from './purpose-continuation.mjs';
 import {SecretaryRelay} from './secretary-relay.mjs';
 import {recoverMissingDecision,resultSourceEvent,retireDecisionReminder} from './conversation-decision-recovery.mjs';
@@ -305,7 +304,7 @@ export class Conversations {
     if(q.conversationId!==c.id)fail('この会話が依頼した仕事ではありません',403);
     if(action==='continue-purpose'){
      const previous=this.d.flow.run(x.previousRunId),a=this.d.writableAgent(this.d.agent(w.assignee));
-     const initial=await initialInputObservation(this.d,a),status=initial?.status||await this.d.pmux(a,'tab','status','-w',a.workspaceId,a.tabId),snapshot=initial?.snapshot||await this.d.runtime(a,status);
+     const snapshot=await this.d.observe(a),status=a.runtime;
      // Re-resolve after asynchronous observation; graph and human permission may
      // have changed even though the API caller supplied no internal version.
      this.actor(c,actor.id);

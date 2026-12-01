@@ -1,3 +1,4 @@
+import {applyExecutionObservation} from '../server/agent-lifecycle.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -30,7 +31,7 @@ for(const outcome of ['failed','interrupted','completed'])test('OFF project: sta
 
 test('same native monitor proof is visible to diagnostics and opens one episode without probing',async t=>{
  const {f,human,first}=await purposeFixture(t),d=f.service;await d.tick();const r=d.flow.run(first.runId);await f.submit(r);await f.complete(r,'failed');const a=d.agent(r.agentId);
- const snapshot=await d.observe(a),status={...a.runtime,cliState:'busy'};a.runtime=status;a.executionObservation={...executionBoundary(snapshot,status),at:Date.parse(a.lastCheckedAt),sessionId:status.agentSessionId};
+ const snapshot=await d.observe(a),status={...a.runtime,cliState:'busy'};applyExecutionObservation(a,snapshot,status);
  const check=new SelfCheck(d);t.after(()=>check.close());d.monitor={hosts:new Map([['local',{ready:true,lastReceived:Date.now()}]])};check.evidence.local=async()=>{};d.startupInstructions=()=>'';
  await check.collect();const row=check.checks.find(c=>c.id==='execution-boundary'&&c.subject===a.id);assert.equal(row.state,'abnormal');assert.equal(row.facts.reason,'stale-busy-after-native-terminal');
  const one=reconcileEpisodes({},[row],Date.now()),two=reconcileEpisodes(one,[row],Date.now()+30000);assert.equal(two[a.id].number,1);

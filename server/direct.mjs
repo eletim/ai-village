@@ -32,7 +32,7 @@ import {remoteVillageConnection,connectionCommand,checkRemoteConnection} from '.
 import {AgentRules} from './agent-rules.mjs';
 import {migrateCanonicalStore} from './canonical-migration.mjs';
 import {requestStatus,requestNotificationTarget} from './request-lifecycle.mjs';
-import {agentControls,bindAgent,agentChange,runtimeObservation,projectControls} from './agent-lifecycle.mjs';
+import {agentControls,bindAgent,agentChange,assertObservationHost,applyExecutionObservation,currentExecution,steeringOwner,projectControls} from './agent-lifecycle.mjs';
 import {migrateAgentStore} from './agent-migration.mjs';
 import {changeRun,observeRun,tracking,modelOf,runState} from './run-lifecycle.mjs';
 import {migrateRequestStore} from './request-migration.mjs';
@@ -49,7 +49,7 @@ import {RequestFlow} from './requests.mjs';
 import {notificationEntries,reviewRevision,migrateNotificationReviews} from './notification-review.mjs';
 import {agentIdentity,agentPlaceName} from '../src/agent-identity.js';
 import {RuntimeReader} from './runtime-reader.mjs';
-import {inputMatches,resolveInputPosition,correlate,executionBoundary,outputBetween} from './runtime-events.mjs';
+import {inputMatches,resolveInputPosition,correlate,outputBetween} from './runtime-events.mjs';
 import { run } from './execution.mjs';
 import { captureProcessesScript, stopProcessesScript, verifyAbsentProcessesScript } from './processes.mjs';
 import { createServer } from 'node:net';
@@ -611,7 +611,8 @@ export class DirectAgents {
   });}
   steeringBoundary(r,a,snapshot){
     const t=r.steerTarget,previous=t&&this.flow.run(t.runId);
-    if(!previous||!['codex','claude'].includes(a.provider)||(a.provider==='claude'&&previous.phase==='report')||agentControls(a).lifecycle!=='alive'||agentControls(a).connectionState!=='connected'||agentControls(a).activityState!=='busy'||a.runtime?.cliState!=='busy'||a.runtime?.permissionRequest||a.setupRequired||snapshot.incompleteTail||!snapshot.available)return false;
+    const owner=steeringOwner(a,this.data.runs),proof=currentExecution(a,{snapshot,status:a.runtime});
+    if(!previous||owner!==previous||!proof?.steerable)return false;
     if(!r.conversationId)this.flow.root(r.humanRequestId);
     if(r.conversationId&&(previous.conversationId!==r.conversationId||previous.agentId!==r.agentId||r.conversationSource?.kind!=='human'))return false;
     if(snapshot.sessionId!==t.sessionId||a.runtime.agentSessionId!==t.sessionId||snapshot.turns.at(-1)?.id!==t.turnId)return false;
@@ -646,23 +647,22 @@ export class DirectAgents {
       if(a.initialInput){
        const host=this.monitor?.hosts.get(hostKey(a)),generation=host?.generation;
        const initial=await initialInputObservation(this,a);
-       if(host&&(this.monitor?.hosts.get(hostKey(a))!==host||host.generation!==generation||!host.ready))throw Error('Initial observation generation changed');
        const changed=await this.persist(async()=>{
+        assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)));
         const before=this.observationKey(a,this.data.runs.filter(r=>r.agentId===a.id));
         applyInitialObservation(a,initial);
         if(a.initialInput){
-         a.error=null;a.lastCheckedAt=now();a.runtime=initial.status;
-         a.executionObservation={...executionBoundary(initial.snapshot,initial.status),at:Date.parse(a.lastCheckedAt),sessionId:null,generation};
-         agentChange(a,{type:'observe',actor:'program',observation:{connected:true,process:'alive',activity:initial.snapshot.available?'idle':'unknown',canSteer:false}});
+         a.error=null;applyExecutionObservation(a,initial.snapshot,initial.status,{host});
          this.updateAvailability(a);
         }
         const changed=before!==this.observationKey(a,this.data.runs.filter(r=>r.agentId===a.id));
         if(changed)await this.save();return changed;
        });
-       if(a.initialInput)return {...initial.snapshot,changed};
+       if(a.initialInput)return Object.assign(initial.snapshot,{changed});
       }
       const initial=this.data.runs.find(r=>r.agentId===a.id&&r.relayInitial&&active(r)&&!r.turnId);
       if(initial&&!a.sessionName)await bindInitialRelayRuntime(this.conversations.relayService,a,initial);
+      const host=this.monitor?.hosts.get(hostKey(a)),generation=host?.generation;
       let s;
       try{s=await this.observationPmux(a,'tab','status','-w',a.workspaceId,a.tabId);}catch(error){
         const {tabs}=await this.observationPmux(a,'tab','list','-w',a.workspaceId);
@@ -674,17 +674,15 @@ export class DirectAgents {
       if(s.alive&&!s.agentSessionId){const capture=await this.observationPmux(a,'tab','capture','-w',a.workspaceId,a.tabId);setupRequired=/Do you trust|trust this|trust the contents/i.test(capture.content||'');}
       const roots={agent:a,runs:this.data.runs.filter(r=>r.agentId===a.id)};
       return await this.persist(async()=>{
+      assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)));
       const before=this.observationKey(a,roots.runs);
       if(!a.agentModel)bindAgent(a);
       const freshClaude=a.provider==='claude'&&snapshot.unrecorded===true&&s.alive&&ready(s)&&s.lastEvent?.name==='session-start'&&!s.lastUserMessage&&noCurrentRuntimeSends(a,this.data.runs,s,snapshot,createHash('sha256').update(this.startupInstructions(a)).digest('hex'));
-      a.error=null;a.lastCheckedAt=now();a.runtime=s;
-      a.executionObservation={...executionBoundary(snapshot,s,{freshClaude,setupRequired,previousSession:a.observedSessionId}),at:Date.parse(a.lastCheckedAt),sessionId:s.agentSessionId,generation:this.monitor?.hosts.get(hostKey(a))?.generation};
+      a.error=null;applyExecutionObservation(a,snapshot,s,{host,freshClaude,setupRequired,previousSession:a.observedSessionId});
       a.modelInfo=sessionModel(snapshot,s);
       a.setupRequired=setupRequired;
       const latest=snapshot.turns.at(-1);
-      const observation=runtimeObservation(a.executionObservation);
-      if(a.agentModel.intent==='stop'&&observation.process==='absent'&&a.processVerification?.remainingOwned!==0)observation.process='unknown';
-      agentChange(a,{type:'observe',actor:'program',observation});
+      const observation=a.agentModel.observation;
       if(a.setupRequired)a.error='作業場所の信頼確認が必要です。PurpleMuxで確認してください。';
       a.currentAction=agentControls(a).activityState==='busy'&&s.currentAction?.toolName?s.currentAction.toolName+': '+(s.currentAction.summary||''):null;
       if(snapshot.available){
@@ -746,7 +744,7 @@ export class DirectAgents {
         }
       }
       for(const row of this.data.runs.filter(r=>r.agentId===a.id))settleSupersededConversation(row,snapshot,this.data.runs);
-      this.releaseStuckRuns(a);this.updateAvailability(a);const changed=before!==this.observationKey(a,roots.runs);if(changed)await this.save();return {...snapshot,changed};
+      this.releaseStuckRuns(a);this.updateAvailability(a);const changed=before!==this.observationKey(a,roots.runs);if(changed)await this.save();return Object.assign(snapshot,{changed});
       },roots);
     }catch(error){
       if(error.persistenceFailure)throw error;

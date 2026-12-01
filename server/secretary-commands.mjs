@@ -1,3 +1,4 @@
+import {observedAgent} from './agent-lifecycle.mjs';
 import {inputContext,addressedBinding} from './conversation-input-scope.mjs';
 import {continuationStatus} from './purpose-continuation.mjs';
 import {rootNode} from './unified-requests.mjs';
@@ -173,7 +174,7 @@ export class SecretaryCommands {
  // The same bounded observation and facts projection for every role.
  needsObservation(w){
   const r=this.d.flow.run(w.currentRunId),s=r?.runModel.state,a=this.d.data.agents.find(a=>a.id===w.assignee);
-  return w.state.kind==='active'&&!!s&&((s.kind==='ended'&&s.outcome!=='normal')||s.kind==='sent'||s.kind==='running'&&(a?.agentModel?.observation?.connected===false||a?.runtime?.alive===false||a?.error||r.error));
+  return w.state.kind==='active'&&!!s&&((s.kind==='ended'&&s.outcome!=='normal')||s.kind==='sent'||s.kind==='running'&&(a&&(observedAgent(a)?.observation?.connected===false||observedAgent(a)?.observation?.process==='absent')||a?.error||r.error));
  }
  async workObservations(works){
   const ids=[...new Set(works.filter(w=>this.needsObservation(w)).map(w=>w.assignee).filter(id=>this.d.data.agents.some(a=>a.id===id)))];
