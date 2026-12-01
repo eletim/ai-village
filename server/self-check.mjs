@@ -48,10 +48,28 @@ export function runtimeIdentity(a,trackedSessions,now,connected=a.agentModel?.ob
   value:!connected||!current?undefined:{matches:(!prior||current===prior)&&trackedSessions.every(id=>id===current)},ok:v=>v.matches,
   impact:'現在のsessionを追跡中の履歴と照合できません',next:'担当が現在runtimeと旧session履歴を別々に確認してください。旧履歴の終端だけで正常化しません'},now);
 }
+// Inspect a current execution/continuation, not every idle registration.
+export function executionVerdict(a,host,hasCurrentWork,now=Date.now()){
+ const proof=a.executionObservation,at=Date.parse(a.lastCheckedAt),current=a.runtime?.agentSessionId;
+ const applicable=!!a.tabId&&!a.initialInput&&a.agentModel?.intent!=='stop'&&!!(current||a.observedSessionId||hasCurrentWork);
+ const row=verdict({id:'execution-boundary',subject:a.id,root:a.id,at:proof?.at,ttl:Infinity,applicable,
+  value:host?.ready&&proof?.generation===host.generation&&a.agentModel?.observation?.connected&&proof?.at===at&&proof?.available&&proof.sessionId===current?{matches:!proof.staleBusy,reason:proof.reason}:undefined,
+  ok:v=>v.matches,impact:'端末の処理中表示とnative終端証拠が食い違っています',
+  next:'基盤担当が同じsession・入力・turnの終端を確認してください。継続は依頼元の通常操作で再照合し、失敗を成功化・自動再送しません'},now);
+ if(row.state==='unconfirmed')row.impact='現在の実行・継続対象を判定するnative証拠が不足しています';
+ if(row.state==='not-applicable'){row.impact='現在の実行・継続対象がないため、この照合は対象外です';row.next='操作の入口では新しい証拠で確認します。Agent全体の正常を保証する判定ではありません';}
+ return row;
+}
 export class SelfCheck {
- constructor(d,{clock=Date.now,interval=30000}={}){Object.assign(this,{d,clock,interval});this.checks=[];this.capabilities=new Map();this.closed=false;this.paused=d.data.selfCheckPaused===true;this.lastCompleted=null;this.lastStarted=null;this.startedAt=clock();this.inflight=new Map();this.registrations=new Map();this.activeRuns=new Map();this.evidence=new CheckEvidence(d,{clock});this.refresh=new CheckRefresh(this);}
+ constructor(d,{clock=Date.now,interval=30000}={}){Object.assign(this,{d,clock,interval});this.checks=[];this.capabilities=new Map();this.closed=false;this.paused=d.data.selfCheckPaused===true;this.lastCompleted=null;this.lastStarted=null;this.startedAt=clock();this.inflight=new Map();this.registrations=new Map();this.activeRuns=new Map();this.currentWorkByRequest=new Map();this.currentWorkAgents=new Map();this.evidence=new CheckEvidence(d,{clock});this.refresh=new CheckRefresh(this);}
  register(q,w){this.registrations.set(q,w);}
- updateRuns(changes){for(const c of changes||[]){if(c.kind!=='runs')continue;const r=c.body&&JSON.parse(c.body);if(r&&['queued','sent','running'].includes(r.runModel?.state.kind))this.activeRuns.set(c.id,r);else this.activeRuns.delete(c.id);}}
+ updateWork(q,id=q?.id){
+  for(const agent of this.currentWorkByRequest.get(id)||[]){const n=this.currentWorkAgents.get(agent)-1;if(n)this.currentWorkAgents.set(agent,n);else this.currentWorkAgents.delete(agent);}
+  const agents=new Set((q?.requestGraph?.nodes||[]).filter(w=>w.state?.kind==='active'&&w.currentRunId&&w.assignee).map(w=>w.assignee));
+  if(agents.size)this.currentWorkByRequest.set(id,agents);else this.currentWorkByRequest.delete(id);
+  for(const agent of agents)this.currentWorkAgents.set(agent,(this.currentWorkAgents.get(agent)||0)+1);
+ }
+ updateRuns(changes){for(const c of changes||[]){if(c.kind==='requests'){this.updateWork(c.body&&JSON.parse(c.body),c.id);continue;}if(c.kind!=='runs')continue;const r=c.body&&JSON.parse(c.body);if(r&&['queued','sent','running'].includes(r.runModel?.state.kind))this.activeRuns.set(c.id,r);else this.activeRuns.delete(c.id);}}
  pause(value){this.paused=value;if(value){this.refresh.close();this.evidence.pause();}this.d.events?.emit('change');}
  refreshJobs(){
   const jobs=[],groups=new Map();
@@ -80,7 +98,7 @@ export class SelfCheck {
  }
  comprehensive(){if(this.closed||this.paused)return Promise.resolve();const jobs=this.refreshJobs();this.refresh.request(jobs);return this.refresh.run(jobs).then(()=>this.collect());}
  connectionReady(){if(!this.closed&&!this.paused)void this.refresh.run(this.refreshJobs());}
- start(){if(this.timer||this.closed)return;for(const r of this.d.data.runs)if(['queued','sent','running'].includes(r.runModel?.state.kind))this.activeRuns.set(r.id,r);for(const q of this.d.data.requests)for(const w of q.requestGraph?.nodes||[])if(w.selfResume?.diagnostics)this.register(q.id,w.id);if(this.timer||this.closed)return;this.timer=setInterval(()=>void this.tick(),this.interval);this.timer.unref();void this.tick();}
+ start(){if(this.timer||this.closed)return;for(const r of this.d.data.runs)if(['queued','sent','running'].includes(r.runModel?.state.kind))this.activeRuns.set(r.id,r);for(const q of this.d.data.requests)this.updateWork(q);for(const q of this.d.data.requests)for(const w of q.requestGraph?.nodes||[])if(w.selfResume?.diagnostics)this.register(q.id,w.id);if(this.timer||this.closed)return;this.timer=setInterval(()=>void this.tick(),this.interval);this.timer.unref();void this.tick();}
  close(){this.closed=true;this.refresh.close();this.evidence.close();clearInterval(this.timer);this.timer=null;}
  snapshot(){const bindings=[...this.registrations].flatMap(([qid,wid])=>{const q=this.d.data.requests.find(q=>q.id===qid),w=q?.requestGraph.nodes.find(w=>w.id===wid);if(!w)return [];return [{assignee:w.assignee,state:diagnosticAuthority(this.d,q,w,w.selfResume?.diagnostics?.binding)?w.selfResume?.current?.status:'invalid',workState:w.state.kind,pending:Object.values(w.selfResume?.diagnostics?.episodes||{}).filter(e=>!e.resolvedAt&&!e.deliveryId).length}];});this.investigation=bindings.length?'調査担当: '+bindings.map(b=>(this.d.data.agents.find(a=>a.id===b.assignee)?.name||'担当不在')+' / '+(b.state==='scheduled'?'異常待ち':b.state==='delivered'?'調査・報告待ち（自動再送なし）':'監視予約は終了。担当が再登録してください')+(b.pending?' / 保留 '+b.pending+'件':'')).join('、'):null;return {paused:this.paused,lastCompleted:this.lastCompleted,error:this.error||(!this.paused&&this.lastCompleted&&this.clock()-this.lastCompleted>90000?'検査の更新が止まっています。管理担当が確認してください':null),checks:structuredClone(this.checks.filter(c=>['abnormal','unconfirmed'].includes(c.state)).concat(this.checks.filter(c=>!['abnormal','unconfirmed'].includes(c.state))).slice(0,256)),totalChecks:this.checks.length,checking:!!this.pending||!!this.refresh.pending,limitation:'村が停止している間は自己報告できません。',investigation:this.investigation||'調査担当のイベント待ち登録を確認してください'};}
  connection(a){return a.villageConnection||{url:this.d.villageUrl,cliPath:resolve('scripts/village.mjs')};}
@@ -104,12 +122,7 @@ export class SelfCheck {
    if(identity.state==='unconfirmed'&&!Number.isFinite(at)&&now-this.startedAt<90000)identity.refreshPending=true;
    rows.push(identity);
    // Reuse the monitor's native proof; no separate SSH poll or history scan.
-   const execution=a.executionObservation;
-   add({id:'execution-boundary',subject:a.id,root:a.id,at:execution?.at,ttl:Infinity,
-    applicable:!!a.tabId&&!a.initialInput&&a.agentModel?.intent!=='stop',
-    value:this.d.monitor?.hosts.get(root)?.ready&&execution?.generation===this.d.monitor?.hosts.get(root)?.generation&&o?.connected&&execution?.at===at&&execution?.available&&execution.sessionId===a.runtime?.agentSessionId?{matches:!execution.staleBusy,reason:execution.reason}:undefined,
-    ok:v=>v.matches,impact:'端末の処理中表示とnative終端証拠が食い違っています',
-    next:'基盤担当が同じsession・入力・turnの終端を確認してください。継続は依頼元の通常操作で再照合し、失敗を成功化・自動再送しません'});
+   rows.push(executionVerdict(a,this.d.monitor?.hosts.get(root),this.currentWorkAgents.has(a.id)||trackedSessions.has(a.id),now));
    if(a.runtimeUpgrade)add({id:'replacement',subject:a.id,root:a.id,at:now,value:a.runtimeUpgrade.state!=='unknown',ok:Boolean,impact:'交換候補の準備結果が不明です',next:'管理担当が保存候補を確認してください。再作成しません'});
   }
   for(const r of this.activeRuns.values()){
