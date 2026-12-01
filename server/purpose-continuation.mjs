@@ -1,6 +1,5 @@
-import {recoveryBinding} from './recovery-report.mjs';
 import {createHash} from 'node:crypto';
-import {addressedScope} from './conversation-input-scope.mjs';
+import {addressedScope,inputContext,followupHuman} from './conversation-input-scope.mjs';
 import {continuationBasis} from './state/run.ts';
 import {correlate,executionBoundary} from './runtime-events.mjs';
 // Execution ownership is distinct from artifact processes. Never inspect or kill
@@ -54,8 +53,10 @@ export function continuationStatus(r,options={}){
 
 export function continuationScopeIntact(d,r){
  const b=r.purposeContinuation,q=d.data.requests.find(q=>q.id===r.humanRequestId),w=q?.requestGraph.nodes.find(w=>w.id===r.workId),actor=d.flow.run(b?.actorRunId);
- if(actor){try{recoveryBinding(d,actor,{followup:true,purpose:q?.purposeId||q?.id});}catch{return false;}}
- if(actor?.conversationSource?.kind==='agent'){try{addressedScope(d,actor,'continue',w?.id);}catch{return false;}}
+ if(actor){try{const context=inputContext(d,actor,{action:'followup',purpose:q?.purposeId||q?.id});
+  if(context?.materialOnly)followupHuman(d,actor,q);
+  else if(actor.conversationSource?.kind==='agent')addressedScope(d,actor,'continue',w?.id);
+ }catch{return false;}}
  if(b?.parentWorkId){
   const parent=q?.requestGraph.nodes.find(n=>n.id===b.parentWorkId);
   return !!w&&w.parentId===parent?.id&&parent.currentRunId===actor?.id&&(actor?.runModel.state.kind==='running'||actor?.runModel.state.kind==='ended'&&actor.runModel.state.outcome==='normal')&&!actor.runModel.supersededBy&&!parent.invalidatedRuns.includes(actor.id)&&w.currentRunId===r.id&&w.assignee===r.agentId&&w.state.kind==='active'&&JSON.stringify((parent.inbox||[]).map(i=>i.id))===JSON.stringify(b.parentInputIds);

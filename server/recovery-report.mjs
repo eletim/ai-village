@@ -12,7 +12,8 @@ const human=(d,c,id,quote)=>{
 };
 const pending=(d,c,sequence)=>d.data.runs.some(r=>r.conversationId===c.id&&r.conversationSource?.kind==='human'&&!r.queueCancelledAt&&r.conversationSequence>sequence&&(!accepted(r)||runState(r)!=='completed'));
 const valid=(q)=>{if(!q||q.integrity||rootNode(q).state.kind==='withdrawn'||rootNode(q).state.by==='human')fail('目的は取消済み、または整合性未確認です');};
-// One provenance reader, used before sending, at dispatch and at continuation.
+// Read-only compatibility for already recorded report-only receipts.
+// New information is resolved by the ordinary conversation input boundary.
 // Both permissions remain independent. The report is never a human input.
 export function recoveryProvenance(d,g,{receiver,followup=false}={}){
  const from=d.data.conversations.find(c=>c.id===g.sourceConversationId),to=d.data.conversations.find(c=>c.id===g.targetConversationId),sender=d.flow.run(g.sourceRunId);
@@ -38,20 +39,6 @@ export function recoveryProvenance(d,g,{receiver,followup=false}={}){
  if(followup&&!instructionHuman)fail('情報説明専用です。受信側の既存人間指示が未照合です');
  return {from,to,sender,origin,q,w:rootNode(q),instructionHuman};
 }
-export function recoveryTarget(d,c,actor,target){
- if(Object.keys(target).some(k=>!['action','projectId','workId','quote','recipientHumanRunId','recipientQuote'].includes(k))||target.action!=='report-only')fail('情報連絡の対象引数が不正です');
- const e=deliveryOf(c,actor),origin=e&&d.data.requests.find(q=>q.id===e.humanRequestId);
- if(!origin||actor.conversationSource?.recoveryReport||!['program','leader'].includes(actor.conversationSource?.kind))fail('現在の正式結果配送だけが送信できます');
- const matches=d.data.requests.filter(q=>q.projectId===target.projectId&&q.requestGraph.nodes.some(w=>w.id===target.workId));
- if(matches.length!==1)fail('対象仕事を確認できません');
- const q=matches[0],to=d.data.conversations.find(c=>c.id===q.conversationId);
- if(!to||rootNode(q).id!==target.workId||target.quote!==origin.requestedBy?.authorization?.quote)fail('元目的の正確な引用と宛先仕事が必要です');
- const h=human(d,c,origin.requestedBy.authorization.runId,target.quote),base=human(d,to,q.requestedBy.authorization.runId,q.requestedBy.authorization.quote);
- const rh=target.recipientHumanRunId?human(d,to,target.recipientHumanRunId,target.recipientQuote):null;
- if(!rh&&target.recipientQuote!==undefined)fail('受信側human参照がありません');
- const g={sourceConversationId:c.id,sourceAgentId:c.agentId,sourceRunId:actor.id,sourceDeliveryId:e.id,originRequestId:origin.id,sourcePermission:permission(origin),sourceHumanId:h.id,sourceHumanHash:hash(h.instruction),sourceQuote:target.quote,targetConversationId:to.id,targetAgentId:to.agentId,targetRequestId:q.id,targetWorkId:target.workId,targetPermission:permission(q),targetHumanId:base.id,targetHumanHash:hash(base.instruction),targetSequence:to.sequence,targetDecision:hash(purposeView(d.data,q).decision||null),...(rh?{recipientHumanId:rh.id,recipientQuote:target.recipientQuote,recipientHumanHash:hash(rh.instruction)}:{})};
- recoveryProvenance(d,g);return g;
-}
 export function recoveryBinding(d,r,{followup=false,purpose}={}){
  const material=r?.conversationId&&deliveryOf(d.data.conversations.find(c=>c.id===r.conversationId),r)?.material?.recoveryReport;
  const ref=r?.conversationSource?.recoveryReport;if(!ref){if(material)fail('受信入力のreceipt参照が欠落しています');return null;}
@@ -65,9 +52,4 @@ export function recoveryBinding(d,r,{followup=false,purpose}={}){
  const b=recoveryProvenance(d,g,{receiver:r,followup});
  if(purpose!==undefined&&purpose!==purposeId(b.q))fail('別目的の操作はできません');
  return {...b,g};
-}
-export function recoveryCommand(d,r,action,purpose){
- const binding=recoveryBinding(d,r);if(!binding)return null;
- if(!['status','followup'].includes(action))fail('情報連絡から一般order・取消・採用・再転送はできません');
- return recoveryBinding(d,r,{followup:action==='followup',purpose});
 }
