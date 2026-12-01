@@ -1,12 +1,12 @@
 import {createHash} from 'node:crypto';
 import {addressedScope} from './conversation-input-scope.mjs';
 import {continuationBasis} from './state/run.ts';
-import {correlate,terminalBoundary} from './runtime-events.mjs';
+import {correlate,terminalBoundary,executionBoundary} from './runtime-events.mjs';
 // Execution ownership is distinct from artifact processes. Never inspect or kill
 // background Web/training processes to decide whether this managed turn has ended.
 export function continuationBoundary(r,snapshot,status,agent){
  const basis=r&&continuationBasis(r.runModel);
- if(!basis||!snapshot?.available||snapshot.incompleteTail||snapshot.more||!status?.alive||status.permissionRequest||!['idle','ready-for-review'].includes(status.cliState))return false;
+ if(!basis||!snapshot?.available||snapshot.incompleteTail||snapshot.more||!status?.alive||status.permissionRequest||!executionBoundary(snapshot,status).ready)return false;
  if(snapshot.sessionId!==status.agentSessionId)return false;
  if(basis==='before-dispatch')return snapshot.turns.length===0||terminalBoundary(snapshot,status);
  const input=r.runModel.facts.findLast(f=>f.type==='input');

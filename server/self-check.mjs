@@ -103,6 +103,13 @@ export class SelfCheck {
    // allow the shared monitor one bounded observation window before dispatch.
    if(identity.state==='unconfirmed'&&!Number.isFinite(at)&&now-this.startedAt<90000)identity.refreshPending=true;
    rows.push(identity);
+   // Reuse the monitor's native proof; no separate SSH poll or history scan.
+   const execution=a.executionObservation;
+   add({id:'execution-boundary',subject:a.id,root:a.id,at:execution?.at,ttl:Infinity,
+    applicable:!!a.tabId&&!a.initialInput&&a.agentModel?.intent!=='stop',
+    value:this.d.monitor?.hosts.get(root)?.ready&&execution?.generation===this.d.monitor?.hosts.get(root)?.generation&&o?.connected&&execution?.at===at&&execution?.available&&execution.sessionId===a.runtime?.agentSessionId?{matches:!execution.staleBusy,reason:execution.reason}:undefined,
+    ok:v=>v.matches,impact:'端末の処理中表示とnative終端証拠が食い違っています',
+    next:'基盤担当が同じsession・入力・turnの終端を確認してください。継続は依頼元の通常操作で再照合し、失敗を成功化・自動再送しません'});
    if(a.runtimeUpgrade)add({id:'replacement',subject:a.id,root:a.id,at:now,value:a.runtimeUpgrade.state!=='unknown',ok:Boolean,impact:'交換候補の準備結果が不明です',next:'管理担当が保存候補を確認してください。再作成しません'});
   }
   for(const r of this.activeRuns.values()){
@@ -156,8 +163,8 @@ export class SelfCheck {
    if(c.id==='connection'){
     const host=this.d.monitor?.hosts.get(c.subject);
     if(host&&!Number.isFinite(host.lastReceived))c.refreshPending=true;
-   }else if(c.id==='runtime'||c.id==='tracking'){
-    const a=agents.get(c.id==='runtime'?c.subject:this.activeRuns.get(c.subject)?.agentId);
+   }else if(c.id==='runtime'||c.id==='tracking'||c.id==='execution-boundary'){
+    const a=agents.get(c.id!=='tracking'?c.subject:this.activeRuns.get(c.subject)?.agentId);
     if(a&&!Number.isFinite(Date.parse(a.lastCheckedAt))&&a.agentModel?.observation?.process!=='absent')c.refreshPending=true;
    }
   }

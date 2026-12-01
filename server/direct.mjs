@@ -1,3 +1,4 @@
+import {hostKey} from './host-events.mjs';
 import {needsStopIntent} from './agent-stop-check.mjs';
 import {diagnosticInputsIntact} from './self-check-reservation.mjs';
 import {SelfCheck,requireCapability} from './self-check.mjs';
@@ -48,7 +49,7 @@ import {RequestFlow} from './requests.mjs';
 import {notificationEntries,reviewRevision,migrateNotificationReviews} from './notification-review.mjs';
 import {agentIdentity,agentPlaceName} from '../src/agent-identity.js';
 import {RuntimeReader} from './runtime-reader.mjs';
-import {inputMatches,resolveInputPosition,correlate,terminalBoundary,outputBetween} from './runtime-events.mjs';
+import {inputMatches,resolveInputPosition,correlate,terminalBoundary,executionBoundary,outputBetween} from './runtime-events.mjs';
 import { run } from './execution.mjs';
 import { captureProcessesScript, stopProcessesScript, verifyAbsentProcessesScript } from './processes.mjs';
 import { createServer } from 'node:net';
@@ -635,7 +636,7 @@ export class DirectAgents {
     if(this.agentDeleting(a)&&needsStopIntent(a))agentChange(a,{type:'stop',actor:'human'});
     projectControls(a,this.data.runs);
   }
-  observationKey(a,runs){const {lastCheckedAt,runtime,...durable}=a;return JSON.stringify([durable,runs]);}
+  observationKey(a,runs){const {lastCheckedAt,runtime,executionObservation,...durable}=a;return JSON.stringify([durable,runs]);}
   async observationPmux(a,...args){return this.monitor?(args[0]==='tab'&&args[1]==='status'?this.monitor.status(a):JSON.parse(await this.monitor.execute(a,['purplemux',...args]))):this.pmux(a,...args);}
   observationCommand(a,args){return this.monitor?this.monitor.execute(a,args):this.execute(a,args);}
   async observe(a){
@@ -674,6 +675,7 @@ export class DirectAgents {
       if(!a.agentModel)bindAgent(a);
       const freshClaude=a.provider==='claude'&&snapshot.unrecorded===true&&s.alive&&ready(s)&&s.lastEvent?.name==='session-start'&&!s.lastUserMessage&&noCurrentRuntimeSends(a,this.data.runs,s,snapshot,createHash('sha256').update(this.startupInstructions(a)).digest('hex'));
       a.error=null;a.lastCheckedAt=now();a.runtime=s;
+      a.executionObservation={...executionBoundary(snapshot,s),at:Date.parse(a.lastCheckedAt),sessionId:s.agentSessionId,generation:this.monitor?.hosts.get(hostKey(a))?.generation};
       a.modelInfo=sessionModel(snapshot,s);
       a.setupRequired=setupRequired;
       const latest=snapshot.turns.at(-1);
