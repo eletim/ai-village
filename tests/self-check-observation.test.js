@@ -1,3 +1,4 @@
+import {applyExecutionObservation} from '../server/agent-lifecycle.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -27,7 +28,7 @@ test('pause during collection neither publishes nor claims new evidence',async t
 test('ended queued work is re-observed from durable rows and converges after two new reads',async t=>{
  const {reconcileEpisodes}=await import('../server/self-check.mjs');const f=fixture(t),at=f.now();let reads=0;
  // This fixture isolates queue recovery; supply the monitor's independent native proof.
- f.d.data.agents[0].runtime={agentSessionId:'session-a0'};f.d.data.agents[0].executionObservation={available:true,staleBusy:false,at,sessionId:'session-a0'};
+ applyExecutionObservation(f.d.data.agents[0],{available:true,sessionId:'session-a0',turns:[],inputs:[]},{alive:true,cliState:'idle',agentSessionId:'session-a0'},{host:f.host});
  let episodes=reconcileEpisodes({},[{id:'queue',subject:'r',root:'a0',state:'abnormal',observedAt:at}],at);
  const w={selfResume:{diagnostics:{episodes}}},q={requestGraph:{nodes:[w]}};f.d.flow.root=()=>q;f.d.flow.work=()=>w;f.d.units={run:(_id,fn)=>fn()};f.d.locked=(_id,fn)=>fn();f.d.persist=fn=>fn();f.d.store={db:{prepare:()=>({get:()=>{reads++;return {body:JSON.stringify({runModel:{state:{kind:'ended',outcome:'normal'}}})};}})}};f.check.register('q','w');
  f.advance(1);await f.check.collect();episodes=reconcileEpisodes(episodes,f.check.checks,at+1);assert(!episodes.a0.resolvedAt);w.selfResume.diagnostics.episodes=episodes;

@@ -1,3 +1,4 @@
+import {currentExecution,observedAgent} from './agent-lifecycle.mjs';
 import {checkPage} from './self-check-page.mjs';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -51,10 +52,10 @@ export function runtimeIdentity(a,trackedSessions,now,connected=a.agentModel?.ob
 }
 // Inspect a current execution/continuation, not every idle registration.
 export function executionVerdict(a,host,hasCurrentWork,now=Date.now()){
- const proof=a.executionObservation,at=Date.parse(a.lastCheckedAt),current=a.runtime?.agentSessionId;
+ const proof=currentExecution(a,{host}),current=a.runtime?.agentSessionId;
  const applicable=!!a.tabId&&!a.initialInput&&a.agentModel?.intent!=='stop'&&!!(current||a.observedSessionId||hasCurrentWork);
  const row=verdict({id:'execution-boundary',subject:a.id,root:a.id,at:proof?.at,ttl:Infinity,applicable,
-  value:host?.ready&&proof?.generation===host.generation&&a.agentModel?.observation?.connected&&proof?.at===at&&proof?.available&&proof.sessionId===current?{matches:!proof.staleBusy,reason:proof.reason}:undefined,
+  value:host?.ready&&proof?.available?{matches:!proof.staleBusy,reason:proof.reason}:undefined,
   ok:v=>v.matches,impact:'端末の処理中表示とnative終端証拠が食い違っています',
   next:'基盤担当が同じsession・入力・turnの終端を確認してください。継続は依頼元の通常操作で再照合し、失敗を成功化・自動再送しません'},now);
  if(row.state==='healthy'){row.impact='現在の実行証拠に不一致は観測されていません';row.next='操作の入口で新しい証拠と元許可を再照合します';}
@@ -122,8 +123,8 @@ export class SelfCheck {
   for(const [key,h] of this.d.monitor?.hosts||[]){add({id:'connection',subject:key,at:h.lastReceived,value:h.ready,ok:v=>v===true,impact:'接続先を観測できません',next:'接続担当が経路・認証を確認してください'});}
   for(const a of this.d.data.agents){
    if(a.deletedAt)continue;await yieldBudget();if(this.closed||this.paused)return;
-   const root=hostKey(a),at=Date.parse(a.lastCheckedAt),o=a.agentModel?.observation;
-   add({id:'runtime',subject:a.id,root,at,ttl:Infinity,value:this.d.monitor?.hosts.get(root)?.ready&&o?.connected&&(!a.executionObservation||a.executionObservation.generation===this.d.monitor?.hosts.get(root)?.generation)?o:undefined,applicable:!!a.tabId&&a.agentModel?.intent!=='stop',ok:v=>v.process==='alive',impact:'Agentの実体を確認できません',next:'担当が保存された所有情報と実接続先を照合してください'});
+   const root=hostKey(a),at=Date.parse(a.lastCheckedAt),o=observedAgent(a)?.observation;
+   add({id:'runtime',subject:a.id,root,at,ttl:Infinity,value:this.d.monitor?.hosts.get(root)?.ready&&o?.connected&&(!a.executionObservation||currentExecution(a,{host:this.d.monitor?.hosts.get(root)}))?o:undefined,applicable:!!a.tabId&&a.agentModel?.intent!=='stop',ok:v=>v.process==='alive',impact:'Agentの実体を確認できません',next:'担当が保存された所有情報と実接続先を照合してください'});
    add({id:'contract',subject:a.id,root:a.id,at:now,applicable:a.agentModel?.intent!=='stop',value:a.inputEnvelope?{mode:a.inputEnvelope.mode,matches:a.inputEnvelope.hash===createHash('sha256').update(this.d.startupInstructions(a)).digest('hex')}:undefined,ok:v=>v.mode==='startup-v2'&&v.matches,impact:'起動契約の確認が必要です',next:'配置担当が保存契約とCLI参照を確認してください。起動済み契約は書き換えません'});
    if(a.agentModel?.observation?.process==='absent')add({id:'deletion-evidence',subject:a.id,root:a.id,at,value:a.processVerification?{verified:a.processVerification.remainingOwned===0}:undefined,ok:v=>v.verified,impact:'停止済みAgentの削除に必要な証拠が不足しています',next:'管理担当が通常の削除前照合で所有tabとprocessを確認してください'});
    const identity=runtimeIdentity(a,trackedSessions.get(a.id)||[],now,this.d.monitor?.hosts.get(root)?.ready&&o?.connected);
