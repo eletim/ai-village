@@ -48,3 +48,23 @@ test('observe rejects a connection generation changed during native read without
  assert.equal(result.available,false);assert.equal(agentControls(a).canSend,false);assert.equal(JSON.stringify(human.runModel),before);
  d.monitor=null;
 });
+
+test('public projected DTO retains controls after clone and runtime elision without authorizing stale evidence',()=>{
+ const f=fixture(),projected=structuredClone(projectAgent(f.a));delete projected.runtime;delete projected.sessionName;
+ const wire=apiValue(projected);assert.equal(wire.activityState,'idle');assert.equal(wire.canSend,true);
+ assert.equal(currentExecution(projected),null);assert.equal(continuationBoundary(run,f.snapshot,f.status,projected),false);
+ f.a.executionObservation=JSON.parse(JSON.stringify(f.a.executionObservation));assert.equal(apiValue(f.a).canSend,false);
+});
+
+test('cached presentation and lazy workspace serialize current controls and one observation time',async t=>{
+ const {f}=await purposeFixture(t),a=f.agents[2],host={ready:true,generation:1};
+ const snapshot={available:true,sessionId:'public',cursor:10,turns:[{id:'done',state:'completed',completionOffset:10}],inputs:[]};
+ applyExecutionObservation(a,snapshot,{alive:true,agentSessionId:'public',cliState:'busy'},{host});
+ const {workspaceSnapshot}=await import('../server/conversation-pages.mjs');
+ const read=()=>apiValue(workspaceSnapshot(f.service.presentation(),{},[],{lazyBodies:true})).agents.find(x=>x.id===a.id);
+ const updated=await f.service.updateAgent(a.id,{revision:a.metadataRevision||0,name:a.name+' updated'});assert.equal(apiValue(updated).activityState,'idle');
+ let v=read();assert.equal(v.activityState,'idle');assert.equal(v.executionObservation.staleBusy,true);assert.equal(Date.parse(v.lastCheckedAt),v.executionObservation.at);
+ applyExecutionObservation(a,snapshot,{alive:true,agentSessionId:'public',permissionRequest:{}},{host});
+ v=read();assert.equal(v.activityState,'waiting_input');assert.equal(v.canSend,false);assert.equal(v.executionObservation.ready,false);assert.equal(Date.parse(v.lastCheckedAt),v.executionObservation.at);
+ host.closed=true;v=read();assert.equal(v.activityState,'unknown');assert.equal(v.canSend,false);
+});

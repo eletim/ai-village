@@ -137,7 +137,7 @@ export class DirectAgents {
     // Completion emphasis follows the existing revision-bound read receipt.
     // Semantic notification eligibility is shared with delivery; no runtime-idle gate.
     const live=new Map(this.data.agents.map(a=>[a.id,a]));
-    return {...this.presentationCache,agents:this.presentationCache.agents.map(a=>({...a,answerComplete:a.answerComplete===true&&this.presentationCache.reviews[a.id]?.unreviewed===true,lastCheckedAt:live.get(a.id)?.lastCheckedAt,runtime:live.get(a.id)?.runtime})),notification:this.notifier.status()};
+    return {...this.presentationCache,agents:this.presentationCache.agents.map(a=>({...a,answerComplete:a.answerComplete===true&&this.presentationCache.reviews[a.id]?.unreviewed===true,...agentControls(live.get(a.id)),lastCheckedAt:live.get(a.id)?.lastCheckedAt,runtime:live.get(a.id)?.runtime,executionObservation:live.get(a.id)?.executionObservation})),notification:this.notifier.status()};
   }
   snapshot(){return structuredClone(this.presentation());}
   reviewStates(view=humanProjection(this.data)){
@@ -259,7 +259,7 @@ export class DirectAgents {
     if('displayOrder' in input){if(input.displayOrder!==null&&!Number.isSafeInteger(input.displayOrder))fail('displayOrderは安全な整数またはnullです',400);if(!(patch.projectId===undefined?a.projectId:patch.projectId))fail('Project所属が必要です',400);patch.displayOrder=input.displayOrder;}
     a.creationInput ||= {workshopId:a.workshopId,cwd:a.cwd,name:a.name,provider:a.provider||'codex',location:a.location||'workshop',projectId:a.projectId||null};
     Object.assign(a,patch);await this.save();
-    return structuredClone(a);
+    return structuredClone({...a,...agentControls(a)});
   })));}
   get rules(){let url=this.villageUrl;try{url=new URL(this.notifier.status().officeUrl).origin;}catch{}return new AgentRules(url);}
   connectionRules(a){
