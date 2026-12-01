@@ -1,3 +1,4 @@
+import {applyExecutionObservation} from '../server/agent-lifecycle.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {executionVerdict,SelfCheck,reconcileEpisodes} from '../server/self-check.mjs';
@@ -8,7 +9,7 @@ test('idle registration is out of scope, current work without native evidence st
  let row=executionVerdict(a,host,true,now);assert.equal(row.state,'unconfirmed');assert.match(row.impact,/不足/);assert.doesNotMatch(row.impact,/食い違/);
  a.observedSessionId='s';assert.equal(executionVerdict(a,host,false,now).state,'unconfirmed');
  a.initialInput={};assert.equal(executionVerdict(a,host,true,now).state,'not-applicable');delete a.initialInput;
- a.runtime.agentSessionId='s';a.executionObservation={at:now,sessionId:'s',generation:'g',available:true,staleBusy:true,reason:'stale-busy-after-native-terminal'};
+ applyExecutionObservation(a,{available:true,sessionId:'s',turns:[{id:'t',state:'completed',completionOffset:2}],inputs:[]},{alive:true,cliState:'busy',agentSessionId:'s'},{host});
  row=executionVerdict(a,host,false,now);assert.equal(row.state,'abnormal');assert.match(row.impact,/食い違/);
  assert.equal(executionVerdict(a,{...host,generation:'next'},true,now).state,'unconfirmed');
  assert.equal(executionVerdict(a,{...host,ready:false},true,now).state,'unconfirmed');
