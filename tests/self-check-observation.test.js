@@ -8,7 +8,7 @@ function fixture(t,count=1){
  const host={ready:true,lastReceived:now};const d={dir:'/tmp',data:{agents,runs:[],requests:[]},startupInstructions:()=> 'contract',persistence:{},notifier:{journalAvailable:true,diagnosticStatus:()=>({count:0,oldest:null})},monitor:{hosts:new Map([['local',host]])},changeStream:{clients:[]},flow:{run:()=>undefined}};
  const check=new SelfCheck(d,{clock:()=>now});t.after(()=>check.close());check.evidence.local=async()=>{};
  check.capabilities.set('local',{subject:'local',at:now,value:{launchProfile:{provider:'claude',version:1,arguments:true,sessionStart:true}}});
- for(const a of agents)for(const [kind,value] of [['access',{compatible:true}],['network',{reachable:true}],['paths',{cliReadable:true,node:{versionAvailable:true},claude:{versionAvailable:true},purplemux:{available:true}}]])check.evidence.record(kind+':'+a.id,{...value,reference:check.connectionReference(a),observerGeneration:host.generation});
+ for(const a of agents)for(const [kind,value] of [['access',{compatible:true}],['network',{reachable:true}],['paths',{cliReadable:true,node:{versionAvailable:true},claude:{versionAvailable:true},purplemux:{available:true}}]])check.evidence.record(kind+':config:local:'+check.connectionReference(a),{...value,reference:check.connectionReference(a),observerGeneration:host.generation});
  return {check,d,host,now:()=>now,advance(ms){now+=ms;host.lastReceived=now;}};
 }
 test('idle runtime remains observable but static proof expires on a live stream',async t=>{
@@ -26,6 +26,8 @@ test('pause during collection neither publishes nor claims new evidence',async t
 });
 test('ended queued work is re-observed from durable rows and converges after two new reads',async t=>{
  const {reconcileEpisodes}=await import('../server/self-check.mjs');const f=fixture(t),at=f.now();let reads=0;
+ // This fixture isolates queue recovery; supply the monitor's independent native proof.
+ f.d.data.agents[0].runtime={agentSessionId:'session-a0'};f.d.data.agents[0].executionObservation={available:true,staleBusy:false,at,sessionId:'session-a0'};
  let episodes=reconcileEpisodes({},[{id:'queue',subject:'r',root:'a0',state:'abnormal',observedAt:at}],at);
  const w={selfResume:{diagnostics:{episodes}}},q={requestGraph:{nodes:[w]}};f.d.flow.root=()=>q;f.d.flow.work=()=>w;f.d.units={run:(_id,fn)=>fn()};f.d.locked=(_id,fn)=>fn();f.d.persist=fn=>fn();f.d.store={db:{prepare:()=>({get:()=>{reads++;return {body:JSON.stringify({runModel:{state:{kind:'ended',outcome:'normal'}}})};}})}};f.check.register('q','w');
  f.advance(1);await f.check.collect();episodes=reconcileEpisodes(episodes,f.check.checks,at+1);assert(!episodes.a0.resolvedAt);w.selfResume.diagnostics.episodes=episodes;
@@ -47,7 +49,8 @@ test('provider change invalidates proof and mixed providers do not share CLI evi
  const f=fixture(t,2);f.d.data.agents[1].provider='codex';f.d.rules={specification:()=>({revision:'r'})};const providers=[];
  f.host.executeRead=async args=>{if(args[0]==='purplemux')return JSON.stringify({initialCodexLaunch:{ownedInput:1,client:1},launchProfile:{provider:'claude',version:1,arguments:true,sessionStart:true}});if(args[0]==='env')return JSON.stringify({ok:true,clientConnectionVersion:1,result:{revision:'r'}});const provider=args.at(-2);providers.push(provider);return JSON.stringify({cliReadable:true,node:{versionAvailable:true},[provider]:{versionAvailable:true},purplemux:{available:true},network:{reachable:true,httpStatus:200}});};
  f.check.evidence.distribution=async()=>{};f.check.evidence.snapshot=async()=>{};for(let i=0;i<6;i++)await f.check.refresh.run(f.check.refreshJobs());await f.check.collect();assert.deepEqual(providers,['claude','codex']);assert(f.check.checks.filter(c=>c.id==='paths').every(c=>c.state==='healthy'));
- f.d.data.agents[0].provider='codex';await f.check.collect();assert.equal(f.check.checks.find(c=>c.id==='paths'&&c.subject==='a0').state,'unconfirmed');
+ f.d.data.agents[0].provider='codex';await f.check.collect();assert.equal(f.check.checks.find(c=>c.id==='paths'&&c.subject==='a0').state,'healthy','same current host/provider/config uses its shared proof');
+ f.d.data.agents[0].villageConnection={url:'http://other.invalid',cliPath:'/other'};await f.check.collect();assert.equal(f.check.checks.find(c=>c.id==='paths'&&c.subject==='a0').state,'unconfirmed');
 });
 test('cold shared-monitor connection/runtime/tracking stay visible without incident until first observation or finite deadline',async t=>{
  const {reconcileEpisodes}=await import('../server/self-check.mjs');const f=fixture(t),a=f.d.data.agents[0];delete a.lastCheckedAt;a.agentModel.observation={connected:false,process:'unknown'};f.host.ready=false;delete f.host.lastReceived;

@@ -1,0 +1,9 @@
+# execution-boundaryの適用範囲修正
+
+現在session、最後に観測したsession、未完了仕事のcurrentRun、未終了trackingのいずれかがある対象を照合する。初回起動待ちの既存initialInput/停止意図/未配置は対象外。未使用・休止登録のtabだけを根拠にnative不足episodeを開かない。対象外はAgent全体の正常や次の入力受付を意味しない。実操作は従来どおりfresh境界で確認する。
+
+現在仕事の所有集合は起動時に既存requestsから構築し、既存store変更通知で当該request分だけ更新する読取index。毎tick全履歴走査・probe・DB全書込・新schedulerなし。未知のまま必要な仕事が残る対象を対象外へ落とさない。session喪失も既知sessionまたは仕事/追跡から未確認を維持する。
+
+未確認impactは「native証拠が不足」、不一致確定だけ「食い違い」と表示する。対象外への変更で過去episode/claimを削除・正常化しない。既存episodeは未解決の観測履歴として保持し、同一未解決episodeの既存一回配送規則を維持する。
+
+保存対象10件の限定照合では9件が現在仕事なし、9508a271は現在仕事1件で、後者の未確認は残る。これはそのAgentの実停止を意味しない。本番へ適用する前には新しい仕事やsession出現に応じて同じ条件で判定する。固定ID例外なし。

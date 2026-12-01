@@ -8,11 +8,8 @@ export function agentChange(a,event){
  a.agentModel=result.value;return a;
 }
 /** Only transport/native facts. No request status, report flags or output prose. */
-export function runtimeObservation(status,snapshot,{freshClaude=false,setupRequired=false,previousSession=null}={}){
- const latest=snapshot.turns.at(-1);
- let activity=status.permissionRequest||setupRequired||['needs-input','waiting-for-input','waiting-for-permission'].includes(status.cliState)?'input-needed':latest?.state==='running'?'running':['idle','ready-for-review'].includes(status.cliState)||snapshot.terminalBoundary?'idle':status.cliState==='busy'?'running':'unknown';
- if(!setupRequired&&!status.permissionRequest&&(!snapshot.available&&!freshClaude||snapshot.incompleteTail||snapshot.sessionId&&status.agentSessionId&&snapshot.sessionId!==status.agentSessionId||previousSession&&!snapshot.sessionId||latest&&Number.isFinite(latest.completionOffset)&&snapshot.inputs.some(i=>i.offset>latest.completionOffset)))activity='unknown';
- return {connected:true,process:status.alive&&(status.permissionRequest||setupRequired)?'alive':!status.alive||status.cliState==='inactive'?'absent':!status.cliState||status.cliState==='unknown'?'unknown':'alive',activity,canSteer:false,inputPending:false};
+export function runtimeObservation({process,activity}){
+ return {connected:true,process,activity,canSteer:false,inputPending:false};
 }
 export function projectControls(a,runs){
  if(!a.agentModel)bindAgent(a);

@@ -1,4 +1,4 @@
-import {addressedBinding} from './conversation-input-scope.mjs';
+import {inputContext,addressedBinding} from './conversation-input-scope.mjs';
 import {continuationStatus} from './purpose-continuation.mjs';
 import {rootNode} from './unified-requests.mjs';
 import {accepted,runState} from './run-lifecycle.mjs';
@@ -16,10 +16,11 @@ export const SECRETARY_COMMANDS_HELP=[
  'village accept --run RUN [PURPOSE] "理由"：届いた担当の結果を確かめて採用する。人間への達成報告は秘書が判断する。',
  'village ask --run RUN [PURPOSE] "質問"：届いた結果について、人間にしか決められないことを人間へ質問する。',
  'village withdraw --run RUN PURPOSE "理由"：目的の仕事を取り下げる（実行済みの外部操作は取り消されない）。',
- 'village status --run RUN：自分の仕事・依頼先・成果と状態を見る。',
+ 'village status --run RUN：必要時に仕事・依頼先・成果と状態を照合する。秘書は保存済み依頼の結果待ちなら返答を終え、後から届く成果を確認する。',
  'RUN は発言の末尾の <village run="…"/> の値。PURPOSE は village status の目的ID（先頭8文字以上でもよい）。同じ操作を同じ内容でやり直しても二重にはならない。',
  '別Projectの明確な人間指示は秘書が解釈し order --target JSON {projectId,workId,action:supplement|continue|cancel|accept,quote:元入力の原文} で送る。対象は requests list の名前/目的と安定workで照合。単一操作だけ。意味判断は秘書の責任であり、原文一致は意味の証明ではない。',
  '曖昧な時だけ普通の返答で名前を質問し、回答回のtargetに clarification:{humanRunId,questionRunId,questionQuote,answerQuote} を添える。humanRunId/questionRunIdは元人間入力を処理して質問を返したrun（同じID）。conversations get/readの保存発言を参照し、今回の回答と結び付ける。無関係な過去入力/Agent本文を許可にしない。全初回の確認やチェックUIは不要。',
+ '対象work付きの秘書間情報は order --target JSON {action:inform,projectId,workId,quote:保存humanの連絡指示}。現在humanまたは正式結果配送から送信。情報は業務許可ではなく、受信側自身のhuman・最新判断から通常followupを判断する。自動転送不可。',
  '送信結果不明はstatusのaddressedInputsを照会し再送しない。返答は同じread projectionで取得する。'
 ].join('\n');
 // Short guidance for refusals the secretary can fix itself; the original reason is kept.
@@ -74,8 +75,9 @@ export class SecretaryCommands {
  }
  // The human utterance of this run, or the original permission of the delivered purpose.
  authorization({r,c}){
+
   if(r.conversationSource?.kind==='human')return {runId:r.id,quote:r.instruction.trimStart().slice(0,500)};
-  if(r.conversationSource?.kind==='agent'){const b=addressedBinding(this.d,r);return b.q.requestedBy.authorization;}
+  if(r.conversationSource?.kind==='agent'){const b=inputContext(this.d,r);return b.q.requestedBy.authorization;}
   const e=deliveryOf(c,r);
   if(!e)fail('この回は人間の発言でも担当の結果でもないため、許可を引き継げません。人間の発言が届いた回で操作してください。',403);
   const original=this.d.flow.root(purposeId(this.d.flow.root(e.humanRequestId)));
@@ -83,7 +85,7 @@ export class SecretaryCommands {
  }
  purpose({r,c,purposes},value,{optional=false}={}){
   if(value===undefined||value===null){
-   if(r.conversationSource?.kind==='agent'){return purposeId(addressedBinding(this.d,r).q);}
+   const context=inputContext(this.d,r);if(context)return purposeId(context.q);
    const e=deliveryOf(c,r);
    if(e)return purposeId(this.d.flow.root(e.humanRequestId));
    if(optional&&purposes.length===1)return purposes[0].id;
@@ -189,9 +191,11 @@ export class SecretaryCommands {
    const observations=await this.workObservations(x.works);
    return {run,workId:x.w.id,inputs:this.d.flow.inputs(x.q.id,x.w.id),works:x.works.map(w=>({id:w.id,assigneeAgentId:w.assignee,state:w.state,objective:w.metadata.instruction,execution:this.d.flow.run(w.currentRunId)?.runModel.state,...this.workStatus(w,run,observations)})),results:this.d.flow.results(x.q.id,x.w.id)};
   }
+  const input=inputContext(this.d,x.r);
+  if(input)x.purposes=x.purposes.filter(q=>q.id===purposeId(input.q));
   const works=x.purposes.map(q=>rootNode(purposeLeaf(this.d.data,q)));
   const observations=await this.workObservations(works);
   const view=await this.d.conversations.read(x.c.id,run).catch(e=>guide(e,'status'));
-  run=x.r.id;return {run,conversationId:x.c.id,addressedInputs:view.addressedInputs||[],purposes:view.purposes.map(p=>({id:p.id,assigneeAgentId:p.assigneeAgentId,state:p.state?.label||null,...this.workStatus(rootNode(purposeLeaf(this.d.data,this.d.flow.root(p.id))),run,observations),reason:p.state?.reason||undefined,question:p.state?.question||undefined,decision:p.decision?{kind:p.decision.kind,state:p.decision.state}:null,objective:String(this.d.flow.root(p.id).instruction).slice(0,200),readPurpose:['conversations','read',x.c.id,run,JSON.stringify({kind:'purpose',id:p.id})],deliveries:x.c.deliveries.filter(e=>purposeId(this.d.flow.root(e.humanRequestId))===p.id&&(()=>{const source=this.d.flow.run(e.runId);return source&&accepted(source)&&source.conversationSequence<=x.r.conversationSequence;})()).map(e=>({id:e.id,kind:e.kind,read:['conversations','read',x.c.id,run,JSON.stringify({kind:'delivery',id:e.id})]}))})),delivered:view.currentDeliveries.map(e=>({kind:e.kind,purpose:purposeId(this.d.flow.root(e.humanRequestId))}))};
+  run=x.r.id;return {run,conversationId:x.c.id,addressedInputs:view.addressedInputs||[],purposes:view.purposes.filter(p=>!input||p.id===purposeId(input.q)).map(p=>({id:p.id,assigneeAgentId:p.assigneeAgentId,state:p.state?.label||null,...this.workStatus(rootNode(purposeLeaf(this.d.data,this.d.flow.root(p.id))),run,observations),reason:p.state?.reason||undefined,question:p.state?.question||undefined,decision:p.decision?{kind:p.decision.kind,state:p.decision.state}:null,objective:String(this.d.flow.root(p.id).instruction).slice(0,200),readPurpose:['conversations','read',x.c.id,run,JSON.stringify({kind:'purpose',id:p.id})],deliveries:x.c.deliveries.filter(e=>purposeId(this.d.flow.root(e.humanRequestId))===p.id&&(()=>{const source=this.d.flow.run(e.runId);return source&&accepted(source)&&source.conversationSequence<=x.r.conversationSequence;})()).map(e=>({id:e.id,kind:e.kind,read:['conversations','read',x.c.id,run,JSON.stringify({kind:'delivery',id:e.id})]}))})),delivered:view.currentDeliveries.map(e=>({kind:e.kind,purpose:purposeId(this.d.flow.root(e.humanRequestId))}))};
  }
 }

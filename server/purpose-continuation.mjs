@@ -1,23 +1,22 @@
 import {createHash} from 'node:crypto';
-import {addressedScope} from './conversation-input-scope.mjs';
+import {addressedScope,inputContext,followupHuman} from './conversation-input-scope.mjs';
 import {continuationBasis} from './state/run.ts';
-import {correlate,terminalBoundary} from './runtime-events.mjs';
+import {correlate,executionBoundary} from './runtime-events.mjs';
 // Execution ownership is distinct from artifact processes. Never inspect or kill
 // background Web/training processes to decide whether this managed turn has ended.
 export function continuationBoundary(r,snapshot,status,agent){
- const basis=r&&continuationBasis(r.runModel);
- if(!basis||!snapshot?.available||snapshot.incompleteTail||snapshot.more||!status?.alive||status.permissionRequest||!['idle','ready-for-review'].includes(status.cliState))return false;
- if(snapshot.sessionId!==status.agentSessionId)return false;
- if(basis==='before-dispatch')return snapshot.turns.length===0||terminalBoundary(snapshot,status);
+ const basis=r&&continuationBasis(r.runModel),evidence=executionBoundary(snapshot,status);
+ if(!basis||!evidence.ready)return false;
+ if(basis==='before-dispatch')return snapshot.turns.length===0||evidence.terminal;
  const input=r.runModel.facts.findLast(f=>f.type==='input');
  const migration=agent?.runtimeMigrations?.at(-1),binding=migration?.closedExecutions?.find(e=>e.runId===r.id);
  if(migration?.agentId===agent?.id&&migration.newRuntime?.workspaceId===agent.workspaceId&&binding&&binding.factsDigest===createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')&&binding.outcome===r.runModel.state.outcome){
   // The former managed runtime was proven closed before this same-Agent swap.
   // Artifact processes are not part of that proof. The replacement is observed now.
   if(snapshot.initialInputReady&&agent.initialInput)return snapshot.turns.length===0;
-  if(agent.launchReceipt?.workspaceId===agent.workspaceId)return terminalBoundary(snapshot,status);
+  if(agent.launchReceipt?.workspaceId===agent.workspaceId)return evidence.terminal;
  }
- return terminalBoundary(snapshot,status)&&snapshot.sessionId===input.sessionId&&correlate(r,snapshot).state===(r.runModel.state.outcome==='normal'?'completed':r.runModel.state.outcome);
+ return evidence.terminal&&snapshot.sessionId===input.sessionId&&correlate(r,snapshot).state===(r.runModel.state.outcome==='normal'?'completed':r.runModel.state.outcome);
 }
 // Read-only explanation shared by UI and secretary status. Saved facts establish
 // what was observed; only a fresh native boundary can offer an actual followup.
@@ -54,7 +53,10 @@ export function continuationStatus(r,options={}){
 
 export function continuationScopeIntact(d,r){
  const b=r.purposeContinuation,q=d.data.requests.find(q=>q.id===r.humanRequestId),w=q?.requestGraph.nodes.find(w=>w.id===r.workId),actor=d.flow.run(b?.actorRunId);
- if(actor?.conversationSource?.kind==='agent'){try{addressedScope(d,actor,'continue',w?.id);}catch{return false;}}
+ if(actor){try{const context=inputContext(d,actor,{action:'followup',purpose:q?.purposeId||q?.id});
+  if(context?.materialOnly)followupHuman(d,actor,q);
+  else if(actor.conversationSource?.kind==='agent')addressedScope(d,actor,'continue',w?.id);
+ }catch{return false;}}
  if(b?.parentWorkId){
   const parent=q?.requestGraph.nodes.find(n=>n.id===b.parentWorkId);
   return !!w&&w.parentId===parent?.id&&parent.currentRunId===actor?.id&&(actor?.runModel.state.kind==='running'||actor?.runModel.state.kind==='ended'&&actor.runModel.state.outcome==='normal')&&!actor.runModel.supersededBy&&!parent.invalidatedRuns.includes(actor.id)&&w.currentRunId===r.id&&w.assignee===r.agentId&&w.state.kind==='active'&&JSON.stringify((parent.inbox||[]).map(i=>i.id))===JSON.stringify(b.parentInputIds);
