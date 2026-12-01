@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 export function durableData(data){return data;}
 export function durableFingerprint(data){
  // Observation timestamps and live transport snapshots are revalidated at startup.
- const agents=data.agents.map(({lastCheckedAt,runtime,...agent})=>agent);
+ const agents=data.agents.map(({lastCheckedAt,runtime,executionObservation,...agent})=>agent);
  return createHash('sha256').update(JSON.stringify({...data,agents})).digest('hex');
 }
 export async function writeSnapshot(dir,value){

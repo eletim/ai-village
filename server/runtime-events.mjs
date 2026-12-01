@@ -73,3 +73,13 @@ export function terminalBoundary(snapshot,status){
   snapshot.inputs.every(i=>Number.isFinite(i.offset)&&i.offset<=t.completionOffset)&&
   !snapshot.turns.some(other=>other!==t&&(other.state==='running'||other.offset>t.completionOffset));
 }
+
+// Native closure outranks a stale busy hook, but never a permission prompt,
+// incomplete feed, different session, or a newer native input.
+export function executionBoundary(snapshot,status){
+ const available=!!snapshot?.available&&!snapshot.incompleteTail&&!snapshot.more&&!!status?.alive&&snapshot.sessionId===status.agentSessionId;
+ const terminal=available&&!status.permissionRequest&&terminalBoundary(snapshot,status);
+ const staleBusy=terminal&&status.cliState==='busy';
+ const ready=!status?.permissionRequest&&(['idle','ready-for-review'].includes(status?.cliState)||staleBusy);
+ return {available,terminal,ready,staleBusy,reason:staleBusy?'stale-busy-after-native-terminal':!available?'native-boundary-unconfirmed':status.permissionRequest?'permission-required':'native-observed'};
+}
