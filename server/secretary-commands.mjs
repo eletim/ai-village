@@ -16,7 +16,7 @@ export const SECRETARY_COMMANDS_HELP=[
  'village accept --run RUN [PURPOSE] "理由"：届いた担当の結果を確かめて採用する。人間への達成報告は秘書が判断する。',
  'village ask --run RUN [PURPOSE] "質問"：届いた結果について、人間にしか決められないことを人間へ質問する。',
  'village withdraw --run RUN PURPOSE "理由"：目的の仕事を取り下げる（実行済みの外部操作は取り消されない）。',
- 'village status --run RUN：自分の仕事・依頼先・成果と状態を見る。',
+ 'village status --run RUN：必要時に仕事・依頼先・成果と状態を照合する。秘書は保存済み依頼の結果待ちなら返答を終え、後から届く成果を確認する。',
  'RUN は発言の末尾の <village run="…"/> の値。PURPOSE は village status の目的ID（先頭8文字以上でもよい）。同じ操作を同じ内容でやり直しても二重にはならない。',
  '別Projectの明確な人間指示は秘書が解釈し order --target JSON {projectId,workId,action:supplement|continue|cancel|accept,quote:元入力の原文} で送る。対象は requests list の名前/目的と安定workで照合。単一操作だけ。意味判断は秘書の責任であり、原文一致は意味の証明ではない。',
  '曖昧な時だけ普通の返答で名前を質問し、回答回のtargetに clarification:{humanRunId,questionRunId,questionQuote,answerQuote} を添える。humanRunId/questionRunIdは元人間入力を処理して質問を返したrun（同じID）。conversations get/readの保存発言を参照し、今回の回答と結び付ける。無関係な過去入力/Agent本文を許可にしない。全初回の確認やチェックUIは不要。',
