@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {fixture} from './inbox-fixture.js';
 import {agentChange} from '../server/agent-lifecycle.mjs';
+import {stopProcessesScript} from '../server/processes.mjs';
 import {changeRun} from '../server/run-lifecycle.mjs';
 async function setup(t,{pendingJob=false}={}){
  const f=await fixture(t),d=f.service,[old,target,leader]=f.agents;
@@ -27,7 +28,9 @@ test('handover preserves historical identities/unknowns, moves unsent conversati
  await assert.rejects(d.handoverSecretary(old.id,{...x,reason:'changed'}),/引継ぎ済み/);
  await f.restart();assert.equal(f.service.conversations.record(c.id).agentId,target.id);assert.deepEqual(f.service.flow.run(legacy.id).runModel,oldUnknown.runModel);
  await f.service.tick();assert.equal(f.service.data.runs.filter(r=>r.humanRequestId===legacy.humanRequestId).length,1);assert.deepEqual(f.service.flow.run(legacy.id).runModel,oldUnknown.runModel);
- const deleted=await f.service.deleteAgent(old.id,{operationId:'delete-after-handover',revision:f.service.agent(old.id).metadataRevision});assert.equal(deleted.status,'deleted');assert.equal(f.service.flow.run(history.id).agentId,old.id);
+ const stopped=f.service.agent(old.id);stopped.ownedProcesses=[{pid:123,start:'fixture-owned'}];let checks=0;const execute=f.service.execute.bind(f.service);
+ f.service.execute=async(a,args)=>{if(a.id===old.id&&args[0]==='purplemux'&&args[2]==='list')return JSON.stringify({tabs:[]});if(a.id===old.id&&args[0]==='python3'&&args[2]===stopProcessesScript){checks++;assert.deepEqual(JSON.parse(args[3]),stopped.ownedProcesses);return JSON.stringify({remainingOwned:0});}return execute(a,args);};
+ const deleted=await f.service.deleteAgent(old.id,{operationId:'delete-after-handover',revision:f.service.agent(old.id).metadataRevision});assert.equal(deleted.status,'deleted');assert.equal(checks,1);assert.equal(f.service.flow.run(history.id).agentId,old.id);
 });
 test('handover rejects stale plans, wrong authority, uncertain dispatch, scheduled work and incomplete stop',async t=>{
  const {d,old,queued,legacy,args}=await setup(t);const x=args();

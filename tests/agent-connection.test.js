@@ -28,6 +28,7 @@ async function fixture(t){
  const dir=await mkdtemp(join(tmpdir(),'agent-connection-'));t.after(()=>rm(dir,{recursive:true,force:true}));const calls=[];let fail=false,version=1;
  const remote=async args=>{calls.push(args);if(args[0]==='env'){if(fail)throw Error('HTTP 401');return JSON.stringify({ok:true,clientConnectionVersion:version,result:d.rules.specification()});}
  if(args[0]==='python3'&&args[2]===installInstructionsScript)return JSON.stringify({installed:true,hash:hash(args.at(-1))});
+ if(args[2]==='capabilities')return JSON.stringify({initialCodexLaunch:{ownedInput:1,client:1}});
  if(args[1]==='workspace')return JSON.stringify({id:'ws-test',initialTab:{tabId:'initial'}});
  if(args[2]==='create')return JSON.stringify({tabId:'tab-test',sessionName:'test'});throw Error('unexpected command');};
  const options={dir,remote,localRun:(bin,args)=>remote([bin,...args]),notifier:{status:()=>({})}};
