@@ -1,7 +1,6 @@
-import {recoveryTarget,recoveryCommand} from './recovery-report.mjs';
 import {diagnosticReports} from './diagnostic-reports.mjs';
 import {diagnosticRegistration} from './diagnostic-purpose.mjs';
-import {inputScope,addressedScope,resolveInput} from './conversation-input-scope.mjs';
+import {inputScope,addressedScope,resolveInput,resolveInformation,inputContext,informationText} from './conversation-input-scope.mjs';
 import {initialInputObservation} from './initial-input.mjs';
 import {continuationBoundary} from './purpose-continuation.mjs';
 import {SecretaryRelay} from './secretary-relay.mjs';
@@ -148,19 +147,15 @@ export class Conversations {
    const c=this.record(x.conversationId),payload=JSON.stringify({action:'input',input:x}),old=c.operations.find(o=>o.id===x.operationId);
    if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}
    const actor=this.actor(c,x.actorRunId);
-   recoveryCommand(this.d,actor,'input');
-   if(x.target?.action==='report-only'){
-    const g=recoveryTarget(this.d,c,actor,x.target);
-    const duplicate=c.operations.find(o=>o.recoveryReport?.sourceDeliveryId===g.sourceDeliveryId&&o.recoveryReport?.targetWorkId===g.targetWorkId);
+   inputContext(this.d,actor,{action:'input'});
+   if(x.target?.action==='inform'){
+    const b=resolveInformation(this.d,c,actor,x.target),m=b.material;
+    const duplicate=c.operations.find(o=>o.resolution?.material?.targetWorkId===m.targetWorkId&&(m.deliveryId?o.resolution.material.deliveryId===m.deliveryId:o.resolution.material.sourceRunId===actor.id));
     if(duplicate)return structuredClone(duplicate.receipt);
-    const to=this.record(g.targetConversationId),q=this.d.flow.root(g.targetRequestId),id='recovery-report:'+c.id+':'+g.sourceDeliveryId+':'+g.targetWorkId;
-    const ref={conversationId:c.id,operationId:x.operationId};
-    this.deliver(to,q,id,'important-change',{recoveryReport:ref,text:x.instruction});
-    const e=to.deliveries.find(e=>e.id===id),r=this.d.flow.run(e.runId);
-    r.conversationSource.recoveryReport=ref;
-    r.instruction='対象目的: '+purposeId(q)+'。受信側の既存人間入力: '+(g.recipientHumanId||'未指定（情報説明のみ）')+'。\n'+'基盤の復旧状況に関する情報連絡です。新しい人間許可・実装指示ではありません。保存された受信側の元人間指示と後着を確認し、対象のstatus・人間への説明を行ってください。照合済みの既存人間指示がある場合だけ通常followupを判断できます。一般order・別目的・取消・成果採用・再転送は禁止です。\n'+r.instruction;
-    const receipt={conversationId:to.id,runId:r.id,sourceRunId:actor.id,workId:g.targetWorkId,purposeId:purposeId(q),kind:'report-only'};
-    c.operations.push({id:x.operationId,payload,receipt,recoveryReport:g,at:now()});await this.d.save();return structuredClone(receipt);
+    const instruction=informationText(b.q,x.instruction);
+    const r=this.enqueue(b.c,{requestId:'conversation-input:'+actor.id+':'+b.w.id,source:{kind:'agent',agentId:c.agentId,conversationId:c.id,runId:actor.id,humanRunId:b.human.id},instruction});
+    const receipt={conversationId:b.c.id,runId:r.id,sourceRunId:actor.id,workId:b.w.id,purposeId:purposeId(b.q)};
+    c.operations.push({id:x.operationId,payload,receipt,resolution:{material:m},at:now()});await this.d.save();return structuredClone(receipt);
    }
    if(actor.conversationSource?.kind!=='human')fail('宛先を指定した人間入力の回で送信してください。自動転送はしません',403);
    const b=x.target?resolveInput(this.d,c,actor,x.target):inputScope(this.d,actor.conversationSource.scope);
@@ -254,7 +249,7 @@ export class Conversations {
   return this.d.locked('request-graph',()=>this.d.persist(async()=>{
    const c=this.record(x.conversationId),payload=JSON.stringify({action:'decide',input:x}),old=c.operations.find(o=>o.id===x.operationId);
    if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}
-   const actor=this.actor(c,x.actorRunId);recoveryCommand(this.d,actor,'decide');if(actor.conversationSource?.kind==='secretary')fail('旧中継入力は履歴閲覧専用です。新しい対象付き入力が必要です',403);x=this.currentPurposeInput(c,actor,x);const b=this.purposeBoundary(c,actor,x);if(actor.conversationSource?.kind==='agent')addressedScope(this.d,actor,x.decision,b.q.rootWorkId);
+   const actor=this.actor(c,x.actorRunId);inputContext(this.d,actor,{action:'decide'});if(actor.conversationSource?.kind==='secretary')fail('旧中継入力は履歴閲覧専用です。新しい対象付き入力が必要です',403);x=this.currentPurposeInput(c,actor,x);const b=this.purposeBoundary(c,actor,x);if(actor.conversationSource?.kind==='agent')addressedScope(this.d,actor,x.decision,b.q.rootWorkId);
    const d=this.recordPurpose(c,actor,x,b,x.decision);
    const receipt={...d,version:b.view.version+1};
    c.operations.push({id:x.operationId,payload,receipt,at:now()});await this.d.save();return structuredClone(receipt);
@@ -267,7 +262,7 @@ export class Conversations {
    const old=c.operations.find(o=>o.id===x.operationId);
    if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}
    const actor=this.actor(c,x.actorRunId);
-   recoveryCommand(this.d,actor,action,x.purposeId);
+   const context=inputContext(this.d,actor,{action,purpose:x.purposeId});
    if(actor.conversationSource?.kind==='secretary')fail('旧中継入力は履歴閲覧専用です。新しい対象付き入力が必要です',403);
    if(x.assigneeAgentId!==undefined&&(action!=='job'||x.continue===true||['continuesRequestId','humanRequestId','purposeId','deliveryId','expectedPurposeVersion','reopenRunId'].some(k=>x[k]!==undefined)))fail('担当指定は新規依頼だけで使えます。継続の担当は既存依頼から照合します',400);
    if(action==='followup'){
@@ -277,7 +272,7 @@ export class Conversations {
     const resolved=resolveFollowup(this,c,actor,x);action=resolved.action;x=resolved.input;
    }
    if(x.continue!==undefined||x.continuesRequestId!==undefined)fail('旧後継作成は廃止しました。同じ目的へのfollowupを使用してください',410);
-   if(actor.conversationSource?.kind==='agent'){
+   if(actor.conversationSource?.kind==='agent'&&!context?.materialOnly){
     if(action==='job')fail('宛先付き入力は新規の仕事を作成できません',403);
     addressedScope(this.d,actor,action==='amend'?'supplement':action==='continue-purpose'?'continue':action==='withdraw'?'cancel':action,rootNode(this.d.flow.root(x.humanRequestId)).id);
    }
