@@ -1,3 +1,4 @@
+import {recoveryBinding} from './recovery-report.mjs';
 import {createHash} from 'node:crypto';
 import {addressedScope} from './conversation-input-scope.mjs';
 import {continuationBasis} from './state/run.ts';
@@ -54,6 +55,7 @@ export function continuationStatus(r,options={}){
 
 export function continuationScopeIntact(d,r){
  const b=r.purposeContinuation,q=d.data.requests.find(q=>q.id===r.humanRequestId),w=q?.requestGraph.nodes.find(w=>w.id===r.workId),actor=d.flow.run(b?.actorRunId);
+ if(actor){try{recoveryBinding(d,actor,{followup:true,purpose:q?.purposeId||q?.id});}catch{return false;}}
  if(actor?.conversationSource?.kind==='agent'){try{addressedScope(d,actor,'continue',w?.id);}catch{return false;}}
  if(b?.parentWorkId){
   const parent=q?.requestGraph.nodes.find(n=>n.id===b.parentWorkId);

@@ -1,3 +1,4 @@
+import {recoveryCommand} from './recovery-report.mjs';
 import {addressedScope} from './conversation-input-scope.mjs';
 import {continuationBasis} from './state/run.ts';
 import {purposeId,purposeView,purposeLeaf} from './conversation-purpose.mjs';
@@ -7,6 +8,7 @@ const fail=m=>{throw Object.assign(Error(m),{status:409});};
 // Resolve once while the caller owns request-graph. No text/permission inference.
 export function resolveFollowup(conversations,c,actor,x){
  if(Object.keys(x).some(k=>!['conversationId','actorRunId','operationId','purposeId','instruction'].includes(k)))fail('追加指示は目的IDと残作業を指定してください。追加権限は新規依頼で扱います');
+ recoveryCommand(conversations.d,actor,'followup',x.purposeId);
  const data=conversations.d.data,original=data.requests.find(q=>q.id===x.purposeId&&purposeId(q)===q.id&&q.conversationId===c.id);
  if(!original)fail('この会話の目的IDを指定してください');
  const source=data.runs.find(r=>r.id===original.requestedBy?.actorRunId);

@@ -42,3 +42,15 @@ followup判断には対象会話に保存された元humanと追加指示human�
 設計段階であり、この制限の実装・否定試験・独立レビューが揃うまで本番へ新しい情報配送をしない。target operation指示の意味照合をコードが保証するとは主張しない。登録秘書の意味判断と、保存provenance/対象/操作の機械照合を分ける。
 
 送信元runが正常終端しても受信待ちの報告を失効させない。一方、元目的withdraw/元許可撤回/receipt不整合/明示取消は受付前・queued継続受付で失効させる。新しい正常な会話や実装目的の正常完了だけを恒久取消とは解釈しないが、送信時/継続判断時の未処理後着との競合は別に拒否する。この寿命条件も否定試験の必須項目とする。
+
+## 隔離実装（固定レビュー待ち）
+
+`order --target` の `action:"report-only"` を既存input operationで扱う。
+`quote` は送信元目的の保存authorization.quoteと一致を要求する。
+任意の `recipientHumanRunId` と `recipientQuote` は受信先会話に既に保存された人間原文を参照し、指定なしなら情報説明のみ。
+元拒否operationは調査証拠として保持するが、それをAPIの実行許可にしない。
+現在actorは送信時に受付済みrunningを要求する。送信後の正常終端・通常会話は恒久失効理由にしない。
+同report/target workは別operationでも一配送。同一operationは再起動後も同receiptを返す。正常終了した古いactorによる新operationは通常actor境界で拒否し再配送しない。
+`recoveryProvenance`/`recoveryBinding`を送信、受信dispatch、command、queued supplement/continuationで共用する。許可指紋、原文、target decision、未処理後着、取消を照合する。
+受信側statusの再観測と表示は対象purposeだけ。receiptの受付/返答は送信元の既存addressedInputs projectionへ表示する。本文の注意だけに頼らずraw mutate/decideも制限する。
+検証は専用temporary Projectの正式通知OFF put/read、native fixtureを使用。実モデルや本番の復旧連絡は固定承認後に別途確認する。
