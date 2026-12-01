@@ -49,10 +49,14 @@ test('failed plan persistence rolls back input and child, retrying same operatio
  const write=s.store.write;s.store.write=async()=>{throw Error('disk failure');};await assert.rejects(s.flow.humanCompose(x,'plan'),/disk failure/);s.store.write=write;
  assert.equal(s.flow.root(q.id).requestGraph.nodes.length,1);await s.flow.humanCompose(x,'plan');await s.flow.humanCompose(x,'plan');assert.equal(s.flow.root(q.id).requestGraph.nodes.length,2);
 });
-test('report retry executes only delivery and cannot accept child inputs',async t=>{
+test('legacy report retry is refused without losing saved work or failed report history',async t=>{
  const f=await fixture(t,{commonRequests:true,reportMode:true}),s=f.service,r=await send(s,f.agents[0]);await f.submit(r);await handle(s,r);await f.complete(r);
  const q=s.flow.root(r.humanRequestId),w=s.flow.work(q,r.workId),report=s.flow.run(w.reportRunId);await f.submit(report);await f.complete(report,'failed');
- const retry=await s.flow.continue({humanRequestId:q.id,workId:w.id,revision:q.revision,operationId:randomUUID(),instruction:'retry only report'},true);await s.tick();assert.equal(retry.phase,'report');assert.equal(w.currentRunId,r.id);await f.submit(retry);await f.complete(retry);assert.equal(w.state.kind,'completed');assert.equal(f.notifications.length,1);assert.deepEqual(inspectRequests(s.data).flatMap(x=>x.reasons),[]);
+ const before=JSON.stringify(s.data),count=f.sent.length;
+ await assert.rejects(s.flow.continue({humanRequestId:q.id,workId:w.id,revision:q.revision,operationId:randomUUID(),instruction:'retry only report'},true),/旧報告専用実行/);
+ assert.equal(JSON.stringify(s.data),before);assert.equal(f.sent.length,count);assert.equal(w.currentRunId,r.id);assert.equal(report.runModel.state.outcome,'failed');
+ await f.restart();assert.equal(f.service.flow.run(report.id).runModel.state.outcome,'failed');assert.equal(f.service.flow.run(r.id).finalOutput,r.finalOutput);
+
 });
 test('secretary to secretary to workshop uses the same submission and acceptance contract',async t=>{
  const f=await fixture(t,{commonRequests:true}),s=f.service,r=await send(s,f.agents[0]);await f.submit(r);

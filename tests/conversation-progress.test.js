@@ -1,3 +1,4 @@
+import {PersistenceBoundary} from '../server/persistence-boundary.mjs';
 // Native-to-presentation acceptance: raw text stays intact.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +21,7 @@ test('native commentary stays in raw history, not humanAnswer or notification; U
  const observed=correlate({id:'repro',inputMarker:'ai-village-run-repro',baselineRuntime:{sessionId:sid,cursor:0},runModel:{facts:[{type:'transport-ack',at:0}]}},native);
  assert.equal(observed.output,progress+'\n\n'+final);assert.equal(observed.finalOutput,final);assert(native.turns[0].messages.every(m=>m.phase===undefined));
  const data=conversationFixture(),r=data.runs[103];data.runs=[r];Object.assign(r,{output:observed.output,finalOutput:observed.finalOutput,notificationPolicy:'conversation'});
- const sent=[];const service=new Conversations({data,flow:{requests:[]},locked:async(_key,f)=>f(),persist:async f=>f(),save:async()=>{},notifier:{enqueue:async m=>{sent.push(m);return {status:'sent'};}}});
+ const sent=[];const service=new Conversations({persistence:new PersistenceBoundary(),data,flow:{requests:[]},locked:async(_key,f)=>f(),persist:async f=>f(),save:async()=>{},notifier:{enqueue:async m=>{sent.push(m);return {status:'sent'};}}});
  assert.equal(service.get('c',r.id).runs[0].humanAnswer,final);await service.notifications();assert.equal(sent.length,1);assert(!sent[0].content.includes(progress));assert(sent[0].content.includes(final));
  const view=humanProjection(data),entry=workspaceSnapshot(view).conversations.s.entries[0];assert(entry.conversationAnswer);assert.equal(historyPage(view,'s').entries[0].output,observed.output);
  const html=responseHTML(entry);assert(html.includes('response-progress'));assert(html.includes('<details'));assert.equal((html.match(/確認した成果を説明します。/g)||[]).length,1);

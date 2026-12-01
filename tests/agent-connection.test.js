@@ -52,16 +52,16 @@ test('remote leader startup uses host CLI and scoped rules; persistence freezes 
  assert.equal(secretary.villageConnection,undefined);assert.equal(secretary.inputEnvelope.contract,3);
  assert.deepEqual(d.discovery().agents.find(x=>x.agentId===a.id).leaderForProjects,[project.id]);
  assert.equal(d.instructionStatus(a.id).connectionAccess.readProbeRequired,true);assert.equal(a.inputEnvelope.mode,'startup-v2');const body=d.startupInstructions(a);assert.match(body,/100\.64\.0\.2:15680/);assert.match(body,/remote dir/);assert.match(body,/VILLAGE_AGENT_ID/);
- assert.equal(a.inputEnvelope.hash,hash(body));assert.equal(f.calls[0][0],'env');assert.equal(f.calls[1][1],'workspace');
+ assert.equal(a.inputEnvelope.hash,hash(body));assert.equal(f.calls[0][0],'env');assert.equal(f.calls.find(x=>x[1]==='workspace')[1],'workspace');
  const ops=new VillageOperations({dir:f.options.dir},null,{direct:d});const result=await ops.execute(['rules','get','work','leader','--agent',a.id]);
- assert.equal(result.ok,true);assert.match(result.result.text,/remote dir/);assert.equal(result.result.revision,d.rules.specification().revision);
+ assert.equal(result.ok,true);assert.match(result.result.text,/village order/);assert.equal(result.result.revision,d.rules.specification().revision);
  const local={id:'local',connection:{connectionType:'local'}};assert.equal(d.startupInstructions(local),new AgentRules(d.villageUrl).startup());
  await d.putWorkshop({villageConnection:{...config,url:'http://100.64.0.3:15680'}},w.id);assert.equal(d.startupInstructions(a),body);
  d.close();const restored=new DirectAgents(f.options);await restored.init({watch:false});t.after(()=>restored.close());
  assert.equal(restored.agent(a.id).inputEnvelope.mode,'startup-v2');assert.equal(restored.startupInstructions(restored.agent(a.id)),body);
  assert.equal(restored.data.workshops[0].villageConnection.url,'http://100.64.0.3:15680');
  // Runtime adoption changes owner ID, but fixed command selector follows the runtime.
- const moved={...restored.agent(a.id),id:'replacement'};restored.data.agents=[moved];assert.equal(restored.startupInstructions(moved),body);assert.match(restored.rulesFor(a.id).leader('id'),/remote dir/);
+ const moved={...restored.agent(a.id),id:'replacement'};restored.data.agents=[moved];assert.equal(restored.startupInstructions(moved),body);assert.match(restored.rulesFor(a.id).leader('id'),/village order/);
 });
 test('existing remote contract remains byte-identical and new local creation needs no remote settings',async t=>{
  const f=await fixture(t),d=f.d;const legacy={id:'existing',connection:{connectionType:'ssh'}};

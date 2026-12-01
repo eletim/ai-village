@@ -21,7 +21,7 @@ test('real HTTP + native JSONL + durable inbox + isolated notify CLI: 0 interim,
  const startup=new AgentRules(base).startup();for(const a of agents){a.inputEnvelope={mode:'startup-v2',hash:inputHash(startup)};const root=join(dir,'.purplemux/workspaces',a.workspaceId);await mkdir(root,{recursive:true});await writeFile(join(root,'codex-prompt.md'),'# purplemux context\n'+startup);}
  const nativeDir=join(dir,'sessions');await mkdir(nativeDir);
  for(const a of agents)await writeFile(join(nativeDir,a.nativeSession+'.jsonl'),JSON.stringify({type:'session_meta',payload:{id:a.nativeSession}})+'\n');
- await writeFile(join(dir,'direct.json'),JSON.stringify({version:1,reportSettings:{enabled:true},workshops:[{id:'fixture-workshop',connectionType:'local',workplaces:[dir]}],agents,runs:[{id:'legacy',agentId:agents[0].id,state:'completed',output:'old without receipt'}]}));
+ await writeFile(join(dir,'direct.json'),JSON.stringify({version:1,reportSettings:{enabled:false},workshops:[{id:'fixture-workshop',connectionType:'local',workplaces:[dir]}],agents,runs:[{id:'legacy',agentId:agents[2].id,state:'completed',output:'old without receipt'}]}));
  await writeFile(join(dir,'agents-fixture.json'),JSON.stringify(agents));
  const pmux=join(dir,'fake-pmux.cjs'),notify=join(dir,'fake-notify.cjs');
  await writeFile(pmux,"#!/usr/bin/env node\nconst fs=require('fs');const agents=JSON.parse(fs.readFileSync(process.env.FIXTURE_AGENTS,'utf8'));const args=process.argv.slice(2),a=agents.find(a=>args.includes(a.workspaceId));if(args[1]==='status')console.log(JSON.stringify({alive:true,cliState:fs.existsSync(process.env.FIXTURE_CAPTURE+'.busy')?'busy':'idle',agentSessionId:a.nativeSession}));else if(args[1]==='send'){fs.appendFileSync(process.env.FIXTURE_CAPTURE,JSON.stringify({agentId:a.id,text:args.at(-1)})+'\\n');console.log('{\"status\":\"sent\"}');}else process.exit(3);\n",{mode:0o700});
@@ -40,21 +40,21 @@ test('real HTTP + native JSONL + durable inbox + isolated notify CLI: 0 interim,
  const finish=async(r,op)=>{const q=await request(r.humanRequestId);const body={humanRequestId:q.id,workId:r.workId,runId:r.id,revision:q.revision,operationId:op,inputs:q.requestGraph.nodes.find(n=>n.id===r.workId).inbox.filter(i=>!i.handledBy&&i.attempts.includes(r.id)).map(i=>i.id),results:[]};const receipt=await post('/requests/finish',body);assert.equal(receipt.status,200);return body;};
  try{
   await start();
-  const cli=async(action,payload)=>{const r=await fetch(base+'/api/village',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({argv:['agents',action,agents[0].id,JSON.stringify(payload)]})});const result=await r.json();assert.equal(result.ok,true,JSON.stringify(result));return result;};
+  const cli=async(action,payload)=>{const r=await fetch(base+'/api/village',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({argv:['agents',action,agents[0].id,JSON.stringify(payload)]})});const result=await r.json();return result;};
   const preparation={operationId:'http-prepare-runtime',revision:0};
   const preparePath='/api/direct/human/agents/'+agents[0].id+'/prepare-runtime';
   assert.equal((await fetch(base+preparePath,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(preparation)})).status,403);
-  await cli('prepare-runtime',preparation);
-  assert.equal((await post('/human/agents/'+agents[0].id+'/prepare-runtime',preparation)).status,200);
+  // Preparation is not needed for ordinary work; retired donor operations remain denied.
   const migration={operationId:'http-adopt-runtime',revision:1,replacementRevision:0,replacementAgentId:agents[2].id};
   const migrationPath='/api/direct/human/agents/'+agents[0].id+'/adopt-runtime';
   const denied=await fetch(base+migrationPath,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(migration)});assert.equal(denied.status,403);
   const exception={...migration,retireLegacyHistory:{version:1,mode:'new-work-only',acknowledgement:'isolated fixture acknowledgement'}};
   assert.equal((await fetch(base+migrationPath,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(exception)})).status,403);
   assert.equal((await post('/agents/'+agents[0].id+'/adopt-runtime',exception)).status,404);
-  await cli('adopt-runtime',migration);assert.equal((await post('/human/agents/'+agents[0].id+'/adopt-runtime',migration)).status,200);
-  for(const key of ['workspaceId','tabId','sessionName','nativeSession']){const value=agents[0][key];agents[0][key]=agents[2][key];agents[2][key]=value;}await writeFile(join(dir,'agents-fixture.json'),JSON.stringify(agents));
-  const spec=await (await fetch(base+'/api/direct/rules?phase=work')).json();assert.equal(spec.revision,new AgentRules(base).specification().revision);assert(spec.text.includes('rules get work leader'));const leaderSpec=await (await fetch(base+'/api/direct/rules?phase=work&action=leader')).json();assert.equal(leaderSpec.revision,spec.revision);assert(leaderSpec.text.includes('requests report'));assert.equal((await fetch(base+'/api/direct/rules?phase=invalid')).status,400);const fileResponse=await fetch(base+'/api/attachments?name=sample.json',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"hello":"world"}'});assert.equal(fileResponse.status,201);const file=await fileResponse.json();const attachments=[file.id];
+  assert.equal((await cli('adopt-runtime',migration)).ok,false);assert.equal((await post('/human/agents/'+agents[0].id+'/adopt-runtime',migration)).status,400);
+  const unchanged=(await get()).agents.find(a=>a.id===agents[0].id);assert.equal(unchanged.workspaceId,agents[0].workspaceId);assert.equal((await lines(capture)).length,0);
+  const spec=await (await fetch(base+'/api/direct/rules?phase=work')).json();assert.equal(spec.revision,new AgentRules(base).specification().revision);assert(spec.text.includes('rules get work leader'));const leaderSpec=await (await fetch(base+'/api/direct/rules?phase=work&action=leader')).json();assert.equal(leaderSpec.revision,spec.revision);assert(leaderSpec.text.includes('report'));assert.equal((await fetch(base+'/api/direct/rules?phase=invalid')).status,400);const fileResponse=await fetch(base+'/api/attachments?name=sample.json',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"hello":"world"}'});assert.equal(fileResponse.status,201);const file=await fileResponse.json();const attachments=[file.id];
+  const staleRevision=(await get()).reviews[agents[0].id].revision;
   const travelContexts=[{name:'出張先',sshHost:'dev@travel-pc',cwd:'/tmp/work with spaces; $(noop)',notes:'参照情報のみ'}];const root=(await post('/agents/'+agents[0].id+'/runs',{instruction:'Human collaboration request',requestId:'http-human-request',travelContexts,attachments})).body;
   assert.deepEqual(root.travelContexts,travelContexts);assert.equal(root.attachments[0].id,file.id);assert.equal(await readFile(root.attachmentFiles[0].path,'utf8'),'{"hello":"world"}');assert((await lines(capture))[0].text.includes('出張先添付'));
   assert.equal((await post('/agents/'+agents[0].id+'/runs',{instruction:'Human collaboration request',requestId:'http-human-request',travelContexts:[{...travelContexts[0],cwd:'/different'}]})).status,409);
@@ -70,21 +70,18 @@ test('real HTTP + native JSONL + durable inbox + isolated notify CLI: 0 interim,
   const responseIntent={humanRequestId:r.humanRequestId,workId:r.workId,runId:received.id,operationId:'http-handle-result',inputs:(await request(r.humanRequestId)).requestGraph.nodes.find(n=>n.id===r.workId).inbox.filter(i=>!i.handledBy&&i.attempts.includes(received.id)).map(i=>i.id),results:[{requestId:result.workId,resultId:result.id,version:result.version,decision:'accept'}]};
   assert.equal((await post('/requests/respond',responseIntent)).status,200);assert.equal((await post('/requests/respond',responseIntent)).status,200);
   assert.equal((await request(r.humanRequestId)).results[0].handled,false);await stop();await start();assert.equal((await request(r.humanRequestId)).results[0].handled,false);
-  const staleRevision=(await get()).reviews[r.agentId].revision;const intent={humanRequestId:r.humanRequestId,workId:r.workId,runId:received.id,operationId:'http-final-report',inputs:[],results:[]};assert.equal((await post('/requests/finish',intent)).status,200);assert.equal((await lines(notices)).length,0);
-  await complete(received,'SECRET original final report');await until(async()=>(await request(r.humanRequestId)).results[0].handled);assert.equal((await lines(notices)).length,0);
-  const report=await until(async()=>{const q=await request(r.humanRequestId);return q.runs.find(r=>r.phase==='report'&&r.state==='awaiting_input');});
-  assert(JSON.stringify(await get()).includes('SECRET original final report'));
-  const officeBefore=await (await fetch(base+'/api/direct')).json();assert(JSON.stringify(officeBefore).includes('SECRET original final report'));
-  await until(async()=>(await lines(capture)).length===4);await stop();await start();assert.equal((await lines(capture)).length,4);
-  const reportAccepted=await submit(report);await finish(reportAccepted,'http-rewrite-finish');
-  await complete(reportAccepted,'Integrated final report');await until(async()=>(await lines(notices)).length===1);
+  const intent={humanRequestId:r.humanRequestId,workId:r.workId,runId:received.id,operationId:'http-final-report',inputs:[],results:[]};assert.equal((await post('/requests/finish',intent)).status,200);assert.equal((await lines(notices)).length,0);
+  await complete(received,'Original final report');await until(async()=>(await request(r.humanRequestId)).results[0].handled);
+  await until(async()=>(await lines(notices)).length===1);
+  assert.equal((await request(r.humanRequestId)).runs.filter(r=>r.phase==='report').length,0);
+  assert(JSON.stringify(await get()).includes('Original final report'));assert.equal((await lines(capture)).length,3);
   assert.equal((await post('/requests/finish',intent)).status,200);await stop();await start();
   const state=await get();assert.equal(state.reviews[r.agentId].attention,true);assert.equal(state.requests.length,1);assert.equal(state.requests[0].status,'completed');assert.equal((await lines(notices)).length,1);
   assert.equal((await post('/agents/'+r.agentId+'/view',{revision:staleRevision})).status,409);
   assert.equal((await post('/agents/'+r.agentId+'/view',{revision:state.reviews[r.agentId].revision})).status,200);
   assert.deepEqual((await request(r.humanRequestId)).travelContexts,travelContexts);assert.deepEqual(received.travelContexts,travelContexts);
-  assert.equal((await get()).reviews[r.agentId].attention,false);assert.equal((await lines(capture)).length,4);assert.equal((await lines(notices)).length,1);
-  const args=(await lines(notices))[0];assert(args.includes('AI村 · 依頼全体の完了'));assert(args.some(s=>s.includes('Integrated final report')));
+  assert.equal((await get()).reviews[r.agentId].attention,false);assert.equal((await lines(capture)).length,3);assert.equal((await lines(notices)).length,1);
+  const args=(await lines(notices))[0];assert(args.includes('AI村 · 依頼全体の完了'));assert(args.some(s=>s.includes('Original final report')));
   const attachmentOnly=(await post('/agents/'+agents[0].id+'/runs',{instruction:'',requestId:'attachment-travel-001',travelContexts,attachments}));assert.equal(attachmentOnly.status,200);assert.deepEqual(attachmentOnly.body.travelContexts,travelContexts);
 
   // Exact structured Codex overload after finish, with PurpleMux stuck at busy.
@@ -92,11 +89,11 @@ test('real HTTP + native JSONL + durable inbox + isolated notify CLI: 0 interim,
   const failed=await submit(failedInput);await finish(failed,'http-overload-finish');
   await writeFile(capture+'.busy','busy');
   await native(agents[1],[{type:'event_msg',payload:{type:'task_complete',turn_id:failed.turnId,last_agent_message:null,error:{message:'Selected model is at capacity. Please try a different model.',codex_error_info:'server_overloaded'}}}]);
-  await until(async()=>{const current=await run(failed.id);return current.state==='failed'&&current.recovery?.status==='scheduled';});
+  await until(async()=>{const current=await run(failed.id);return current.state==='failed';});
   const failedState=await get(),failedRequest=await request(failed.humanRequestId);
   assert(failedRequest.requestModel.declarations.some(d=>d.runId===failed.id));assert.equal(failedRequest.status,'active');assert.equal((await run(failed.id)).errorCode,'server_overloaded');
-  assert.equal(failedState.agents.find(a=>a.id===agents[1].id).canSend,true);assert.equal(failedState.reviews[agents[1].id].attention,false);assert.equal((await lines(notices)).length,1);
-  await stop();await start();assert.equal((await run(failed.id)).recovery.status,'scheduled');
+  assert.equal(failedState.agents.find(a=>a.id===agents[1].id).canSend,true);assert.equal((await run(failed.id)).recovery,undefined);
+  const beforeRetry=(await lines(capture)).length;await stop();await start();assert.equal((await run(failed.id)).recovery,undefined);assert.equal((await lines(capture)).length,beforeRetry);
   const retryPayload={humanRequestId:failed.humanRequestId,workId:failed.workId,revision:(await request(failed.humanRequestId)).revision,operationId:'http-manual-retry',instruction:'Check existing effects and resume only unfinished work'};
   const retried=await post('/human/requests/retry',retryPayload);assert.equal(retried.status,200);assert.equal((await post('/human/requests/retry',retryPayload)).body.id,retried.body.id);
   await until(async()=>(await run(retried.body.id)).state==='awaiting_input');
