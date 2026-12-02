@@ -12,12 +12,13 @@ export type Run = Readonly<{
  retryBudget:Readonly<{count:number; firstFailureAt:number|null}>;
 }>;
 export type RunEvent =
+ | Command<'input-conflict','program',{at:number}>
  | Command<'reconcile-observation','program',{at:number;operationId:string;sessionId:string;turnId:string;inputId:string}>
  | Command<'dispatch','program',{at:number; sessionId:string|null; agentIdle:boolean}>
  | Command<'transport-ack','program',{at:number}>
  | Command<'input','program',{at:number; sessionId:string; turnId:string; inputId:string; text:string; matchedRunId?:string; competing:boolean}>
  | Command<'terminal','program',{at:number; sessionId:string; turnId:string; outcome:'normal'|'failed'|'interrupted'; errorCode?:string}>
- | Command<'lost','program',{at:number; reason:'session-changed'|'turn-ended-without-marker'|'timeout'|'agent-stopped'}>
+ | Command<'lost','program',{at:number; reason:'response-ownership-unconfirmed'|'session-changed'|'turn-ended-without-marker'|'timeout'|'agent-stopped'}>
  | Command<'prelaunch-rejected','program',{at:number;operationId:string}>
  | Command<'dispatch-blocked','program',{at:number; reason:string}>
  | Command<'supersede','human',{successorId:string}> | Command<'restore','human',{successorId:string}>
@@ -27,7 +28,7 @@ export type RunEvent =
  | Command<'cancel-inbox-reservation','program'>
  | Command<'cancel-report-reservation','program'>
  | Command<'cancel','human'> | Command<'close-tracking','human',{reason:string}>;
-export const runAuthorities = {'reconcile-observation':['program'],dispatch:['program'],'transport-ack':['program'],input:['program'],terminal:['program'],lost:['program'],'prelaunch-rejected':['program'],'dispatch-blocked':['program'],supersede:['human'],restore:['human'],cancel:['human'],'cancel-conversation-job':['agent'],'cancel-decision-reminder':['program'],'cancel-inbox-reservation':['program'],'cancel-report-reservation':['program'],'cancel-result-reservation':['program'],'close-tracking':['human']} as const;
+export const runAuthorities = {'input-conflict':['program'],'reconcile-observation':['program'],dispatch:['program'],'transport-ack':['program'],input:['program'],terminal:['program'],lost:['program'],'prelaunch-rejected':['program'],'dispatch-blocked':['program'],supersede:['human'],restore:['human'],cancel:['human'],'cancel-conversation-job':['agent'],'cancel-decision-reminder':['program'],'cancel-inbox-reservation':['program'],'cancel-report-reservation':['program'],'cancel-result-reservation':['program'],'close-tracking':['human']} as const;
 export type RunKind = {phase:'conversation'} | {phase:'work'} | {phase:'report'} | {phase:'result'; resultOf:string; recipientRunId:string};
 export const creationAuthorities = {conversation:['human','program'],work:['human','agent'],report:['program'],result:['program']} as const;
 export function newRun(id:string, requestId:string, actor:Actor, parentRunId:string|null=null, kind:RunKind={phase:'work'}, compatibility:{allowAgentRoot?:boolean}={}): Result<Run> {
@@ -63,7 +64,9 @@ export function transitionRun(r:Run,e:RunEvent):Result<Run> {
    if(r.state.sessionId&&r.state.sessionId!==e.sessionId)return reject('session-mismatch');
    return record({kind:'running',sessionId:e.sessionId,turnId:e.turnId,inputId:e.inputId});
   }
+  case 'input-conflict': return r.state.kind==='running'?record(r.state):reject('input-not-received');
   case 'terminal': {
+   if(r.facts.some(f=>f.type==='input-conflict'))return reject('response-ownership-unconfirmed');
    if(r.state.kind!=='running'||r.state.sessionId!==e.sessionId||r.state.turnId!==e.turnId)return reject('unowned-terminal');
    const value=record({kind:'ended',outcome:e.outcome,reason:'native-terminal',...(e.errorCode?{errorCode:e.errorCode}:{})});
    if(value.ok&&e.outcome==='failed')return accept({...value.value,retryBudget:{...r.retryBudget,firstFailureAt:r.retryBudget.firstFailureAt??e.at}});

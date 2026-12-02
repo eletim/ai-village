@@ -6,6 +6,7 @@ import {resolveInputPosition} from './runtime-events.mjs';
 
 function commit(r,model){r.runModel=model;return r;}
 export const runState=r=>runView(modelOf(r)).state;
+export const ownsResponse=r=>!r?.runModel?.facts.some(f=>f.type==='input-conflict');
 export const accepted=r=>!!r?.runModel?.facts.some(f=>f.type==='input');
 export function initializeRun(r,{actor='human',parentRunId=null,resultOf=null,recipientRunId=null}={}){
  const kind=r.conversationId?{phase:'conversation'}:r.phase==='report'?{phase:'report'}:r.origin==='result'?{phase:'result',resultOf,recipientRunId}:{phase:'work'};
@@ -23,12 +24,14 @@ export function changeRun(r,event){
  return commit(r,result.value);
 }
 export function observeRun(r,observation,snapshot){
- if(!observation.turnId)return;
+ const receipt=observation.receipt||observation;
+ if(!receipt.turnId)return;
  if(modelOf(r).state.kind==='sent'){
-  const input=resolveInputPosition(snapshot.inputs,observation.inputId||r.inputId,observation.turnId);
+  const input=resolveInputPosition(snapshot.inputs,receipt.inputId||r.inputId,receipt.turnId);
   if(!input||!matchesRunInput(r,input))throw Error('correlated native input missing or unmatched');
-  changeRun(r,{type:'input',actor:'program',at:Date.now(),sessionId:observation.sessionId,turnId:observation.turnId,inputId:input.id,text:input.text||'',matchedRunId:r.id,competing:false});
+  changeRun(r,{type:'input',actor:'program',at:Date.now(),sessionId:receipt.sessionId,turnId:receipt.turnId,inputId:input.id,text:input.text||'',matchedRunId:r.id,competing:false});
  }
+ if(observation.receipt&&ownsResponse(r))changeRun(r,{type:'input-conflict',actor:'program',at:Date.now()});
  if(['completed','failed','interrupted'].includes(observation.state))changeRun(r,{type:'terminal',actor:'program',at:Date.now(),sessionId:observation.sessionId,turnId:observation.turnId,outcome:observation.state==='completed'?'normal':observation.state,...(observation.errorCode?{errorCode:observation.errorCode}:{})});
 }
 export const tracking=r=>['sent','running'].includes(modelOf(r).state.kind)&&!modelOf(r).supersededBy;
