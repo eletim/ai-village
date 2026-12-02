@@ -87,9 +87,10 @@ for(const withdrawn of [false,true])test(`conversation requester survives handov
 
 test('cancelled history and blocked diagnostic remain readable, immutable and never resent after handover',async t=>{
  const {conversationRunOwner}=await import('../server/conversation-request-owner.mjs');
- const {f,d,old,target,c,queued,args}=await setup(t);
+ const {f,d,old,target,c,queued,args,job}=await setup(t,{pendingJob:true});
  changeRun(queued,{type:'cancel',actor:'human'});
- const report=d.conversations.enqueue(c,{requestId:randomUUID(),instruction:'未配送の診断資料',source:{kind:'program'}});
+ const deliveryId='report:'+randomUUID();d.conversations.deliver(c,d.flow.root(job.humanRequestId),deliveryId,'important-change',{text:'未配送の診断資料'});
+ const report=d.flow.run(c.deliveries.find(e=>e.id===deliveryId).runId);
  changeRun(report,{type:'dispatch-blocked',actor:'program',at:Date.now(),reason:'target-unavailable-before-dispatch'});
  const before=[queued,report].map(r=>structuredClone(r)),count=d.data.runs.length,sends=f.sent.length;
  await d.save();const stale=args();d.conversations.enqueue(c,{requestId:randomUUID(),instruction:'後着',source:{kind:'human'}});
@@ -109,7 +110,7 @@ test('cancelled history and blocked diagnostic remain readable, immutable and ne
  assert.equal(f.sent.length,sends);
  const next=f.service.data.runs.find(r=>r.conversationId===c.id&&r.runModel.state.kind==='queued');
  await f.service.tick();await f.submit(next);
- const material=await f.service.conversations.material(c.id,next.id,{kind:'turn',id:report.id});
+ const material=await f.service.conversations.material(c.id,next.id,{kind:'delivery',id:deliveryId});
  assert.ok(JSON.stringify(material).includes('未配送の診断資料'));
  assert.equal(f.service.flow.run(report.id).runModel.state.outcome,'unconfirmed');
 });
