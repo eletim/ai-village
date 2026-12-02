@@ -68,3 +68,11 @@ test('cached presentation and lazy workspace serialize current controls and one 
  v=read();assert.equal(v.activityState,'waiting_input');assert.equal(v.canSend,false);assert.equal(v.executionObservation.ready,false);assert.equal(Date.parse(v.lastCheckedAt),v.executionObservation.at);
  host.closed=true;v=read();assert.equal(v.activityState,'unknown');assert.equal(v.canSend,false);
 });
+
+for(const [name,invalidate] of [['current',()=>{}],['offline',f=>f.host.ready=false],['new generation',f=>f.host.generation++],['serialized',f=>f.a.executionObservation=structuredClone(f.a.executionObservation)]])test('conversation card uses the same current observation before DTO clone: '+name,async()=>{
+ const {humanProjection}=await import('../server/report-view.mjs');const {conversationControl}=await import('../server/conversation-status.mjs');
+ const f=fixture();Object.assign(f.a,{location:'mayor',projectId:'p',inputEnvelope:{mode:'startup-v2'}});invalidate(f);
+ const source=conversationControl(f.a),view=humanProjection({agents:[f.a],runs:[],requests:[],projects:[{id:'p'}],conversations:[]}).agents[0];
+ assert.equal(source.code,name==='current'?'ready':'unknown');assert.deepEqual(view.conversationControl,source);
+ assert.equal(view.canSend,name==='current');assert.equal(currentExecution(view),null);
+});
