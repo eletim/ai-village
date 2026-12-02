@@ -31,7 +31,7 @@ test('ordinary managed steering retains prior-input ownership, wrong turn is ref
 });
 test('Codex terminal crossing cannot borrow a matching input from another turn',()=>{
  const {r,s}=fixture();r.steeringProvider='codex';r.steerTarget={sessionId:'s',turnId:'old'};
- s.turns.unshift({id:'old',state:'completed',completionOffset:1});s.turns[1]={...s.turns[1],state:'completed',completionOffset:9};
+ s.turns.unshift({id:'old',state:'completed',completionOffset:1},{id:'unrelated',state:'completed',completionOffset:1});s.turns[1]={...s.turns[1],state:'completed',completionOffset:9};
  const o=correlate(r,s);assert.equal(o.reason,'steering-target-changed');assert.equal(o.receipt,undefined);observeRun(r,o,s);assert(!accepted(r));
  changeRun(r,{type:'lost',actor:'program',at:10,reason:'turn-ended-without-marker'});assert.equal(r.runModel.state.outcome,'unconfirmed');assert(!accepted(r));
  const good=fixture();good.r.steeringProvider='codex';good.r.steerTarget={sessionId:'s',turnId:'t'};good.s.turns[0]={...good.s.turns[0],state:'completed',completionOffset:9};assert.equal(correlate(good.r,good.s).state,'completed');

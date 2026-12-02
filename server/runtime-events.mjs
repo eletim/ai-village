@@ -65,7 +65,9 @@ export function correlate(run,snapshot){
    const index=snapshot.turns.findIndex(t=>t.id===run.steerTarget.turnId),prior=snapshot.turns[index];
    // Turns a background-task notice started (runtime-events.py) are not a competing next turn.
    const nextClaude=run.steeringProvider==='claude'&&candidates[0].source==='claude-user'&&index>=0&&snapshot.turns.slice(index+1).find(t=>t.trigger!=='task-notification')?.id===turnIds[0]&&prior.state==='completed'&&Number.isFinite(prior.completionOffset)&&candidates[0].offset>prior.completionOffset;
-   if(!nextClaude)return {state:'unknown',reason:'steering-target-changed'};
+   // Codex can consume the same queued send in the immediately following turn when the target ends during transport.
+   const nextCodex=run.steeringProvider==='codex'&&candidates[0].source==='response'&&index>=0&&snapshot.turns[index+1]?.id===turnIds[0]&&prior.state==='completed'&&Number.isFinite(prior.completionOffset)&&candidates[0].offset>prior.completionOffset;
+   if(!nextClaude&&!nextCodex)return {state:'unknown',reason:'steering-target-changed'};
   }
  }
  if(inputs.some(i=>i.turnId!==turnIds[0]||!matchesRunInput(run,i)))return receiptOnly(run,snapshot,candidates[0],'competing-or-unmatched-input');

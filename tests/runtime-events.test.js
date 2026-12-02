@@ -143,3 +143,9 @@ test('Claude next-turn steering needs adjacent completed target, native user ide
  const noticed=structuredClone(s);noticed.turns.splice(1,0,{id:'notice',state:'completed',trigger:'task-notification'});assert.equal(correlate(r,noticed).state,'running');
  for(const alter of [x=>x.turns[0].state='running',x=>x.turns[0].completionOffset=35,x=>x.turns.splice(1,0,{id:'foreign',state:'completed'}),x=>x.inputs[1].source='claude-queued',x=>x.inputs[1].explicitTurn=false,x=>x.inputs.push({...x.inputs[1],id:'duplicate',offset:31}),x=>x.inputs.push({id:'external',turnId:'next',text:'other',offset:32}),x=>x.sessionId='other',x=>x.fileIdentity='replaced']){const changed=structuredClone(s);alter(changed);assert.equal(correlate(r,changed).state,'unknown');}
 });
+test('Codex transport crossing a completed target binds only the adjacent explicit native response input',()=>{
+ const r={id:'supp',inputMarker:'ai-village-run-supp',steeringProvider:'codex',steerTarget:{sessionId:'s',turnId:'old'},dispatchAttemptedAt:'now',baselineRuntime:{sessionId:'s',cursor:10,fileIdentity:'file'}};
+ const s={available:true,sessionId:'s',fileIdentity:'file',cursor:40,turns:[{id:'old',state:'completed',completionOffset:20},{id:'next',state:'completed',completionOffset:40,finalOutput:'supplement reply',messages:[],messageOffsets:true}],inputs:[{id:'supp-input',offset:30,turnId:'next',text:'ai-village-run-supp',explicitTurn:true,source:'response'}]};
+ assert.equal(correlate(r,s).state,'completed');assert.equal(correlate(r,s).turnId,'next');
+ for(const change of [x=>x.turns[0].state='running',x=>x.turns[0].completionOffset=31,x=>x.turns.splice(1,0,{id:'foreign',state:'completed'}),x=>x.inputs[0].source='event',x=>x.inputs[0].explicitTurn=false,x=>x.inputs.push({...x.inputs[0],id:'duplicate',offset:31}),x=>x.sessionId='other',x=>x.fileIdentity='replaced',x=>x.more=true]){const n=structuredClone(s);change(n);assert.equal(correlate(r,n).state,'unknown');}
+});
