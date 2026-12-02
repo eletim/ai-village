@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {fixture} from './inbox-fixture.js';
 import {agentChange} from '../server/agent-lifecycle.mjs';
+import {stopProcessesScript} from '../server/processes.mjs';
 import {changeRun} from '../server/run-lifecycle.mjs';
 async function setup(t,{pendingJob=false}={}){
  const f=await fixture(t),d=f.service,[old,target,leader]=f.agents;
@@ -27,7 +28,9 @@ test('handover preserves historical identities/unknowns, moves unsent conversati
  await assert.rejects(d.handoverSecretary(old.id,{...x,reason:'changed'}),/引継ぎ済み/);
  await f.restart();assert.equal(f.service.conversations.record(c.id).agentId,target.id);assert.deepEqual(f.service.flow.run(legacy.id).runModel,oldUnknown.runModel);
  await f.service.tick();assert.equal(f.service.data.runs.filter(r=>r.humanRequestId===legacy.humanRequestId).length,1);assert.deepEqual(f.service.flow.run(legacy.id).runModel,oldUnknown.runModel);
- const deleted=await f.service.deleteAgent(old.id,{operationId:'delete-after-handover',revision:f.service.agent(old.id).metadataRevision});assert.equal(deleted.status,'deleted');assert.equal(f.service.flow.run(history.id).agentId,old.id);
+ const stopped=f.service.agent(old.id);stopped.ownedProcesses=[{pid:123,start:'fixture-owned'}];let checks=0;const execute=f.service.execute.bind(f.service);
+ f.service.execute=async(a,args)=>{if(a.id===old.id&&args[0]==='purplemux'&&args[2]==='list')return JSON.stringify({tabs:[]});if(a.id===old.id&&args[0]==='python3'&&args[2]===stopProcessesScript){checks++;assert.deepEqual(JSON.parse(args[3]),stopped.ownedProcesses);return JSON.stringify({remainingOwned:0});}return execute(a,args);};
+ const deleted=await f.service.deleteAgent(old.id,{operationId:'delete-after-handover',revision:f.service.agent(old.id).metadataRevision});assert.equal(deleted.status,'deleted');assert.equal(checks,1);assert.equal(f.service.flow.run(history.id).agentId,old.id);
 });
 test('handover rejects stale plans, wrong authority, uncertain dispatch, scheduled work and incomplete stop',async t=>{
  const {d,old,queued,legacy,args}=await setup(t);const x=args();
@@ -80,4 +83,33 @@ for(const withdrawn of [false,true])test(`conversation requester survives handov
  }
  const valid=inspectRequests(data).find(q=>q.id===job.humanRequestId);assert.deepEqual(valid.reasons,[]);
  f.service.close();
+});
+
+test('cancelled history and blocked diagnostic remain readable, immutable and never resent after handover',async t=>{
+ const {conversationRunOwner}=await import('../server/conversation-request-owner.mjs');
+ const {f,d,old,target,c,queued,args}=await setup(t);
+ changeRun(queued,{type:'cancel',actor:'human'});
+ const report=d.conversations.enqueue(c,{requestId:randomUUID(),instruction:'未配送の診断資料',source:{kind:'program'}});
+ changeRun(report,{type:'dispatch-blocked',actor:'program',at:Date.now(),reason:'target-unavailable-before-dispatch'});
+ const before=[queued,report].map(r=>structuredClone(r)),count=d.data.runs.length,sends=f.sent.length;
+ await d.save();const stale=args();d.conversations.enqueue(c,{requestId:randomUUID(),instruction:'後着',source:{kind:'human'}});
+ await assert.rejects(d.handoverSecretary(old.id,stale),/対象が変わりました/);
+ assert.equal(d.conversations.record(c.id).agentId,old.id);assert.equal(d.agent(old.id).secretaryHandover,undefined);
+ await d.handoverSecretary(old.id,args());
+ for(let i=0;i<before.length;i++){assert.deepEqual(d.flow.run(before[i].id),before[i]);assert.ok(conversationRunOwner(d.data,c,d.flow.run(before[i].id)));}
+ assert.equal(f.sent.length,sends);assert.equal(d.data.runs.length,count+1);
+ for(const mutate of [
+  x=>{x.runs.find(r=>r.id===queued.id).runModel.state={kind:'running'};},
+  x=>{x.runs.find(r=>r.id===queued.id).runModel.state={kind:'ended',outcome:'normal'};},
+  x=>{x.agents.find(a=>a.id===target.id).projectId='other';},
+  x=>{x.conversations.find(v=>v.id===c.id).handoverHistory[0].historicalRunIds=[];},
+  x=>{x.agents.find(a=>a.id===old.id).secretaryHandover.plan.runs=[];},
+ ]){const data=structuredClone(d.data);mutate(data);assert.equal(conversationRunOwner(data,data.conversations.find(v=>v.id===c.id),data.runs.find(r=>r.id===queued.id)),false);}
+ await f.restart();for(const original of before){assert.deepEqual(f.service.flow.run(original.id),original);assert.ok(conversationRunOwner(f.service.data,f.service.conversations.record(c.id),f.service.flow.run(original.id)));}
+ assert.equal(f.sent.length,sends);
+ const next=f.service.data.runs.find(r=>r.conversationId===c.id&&r.runModel.state.kind==='queued');
+ await f.service.tick();await f.submit(next);
+ const material=await f.service.conversations.material(c.id,next.id,{kind:'turn',id:report.id});
+ assert.ok(JSON.stringify(material).includes('未配送の診断資料'));
+ assert.equal(f.service.flow.run(report.id).runModel.state.outcome,'unconfirmed');
 });
