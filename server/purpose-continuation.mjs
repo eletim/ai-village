@@ -1,23 +1,24 @@
+import {currentExecution,observedAgent} from './agent-lifecycle.mjs';
 import {createHash} from 'node:crypto';
-import {addressedScope} from './conversation-input-scope.mjs';
+import {addressedScope,inputContext,followupHuman} from './conversation-input-scope.mjs';
 import {continuationBasis} from './state/run.ts';
-import {correlate,terminalBoundary} from './runtime-events.mjs';
+import {correlate,executionBoundary} from './runtime-events.mjs';
 // Execution ownership is distinct from artifact processes. Never inspect or kill
 // background Web/training processes to decide whether this managed turn has ended.
 export function continuationBoundary(r,snapshot,status,agent){
- const basis=r&&continuationBasis(r.runModel);
- if(!basis||!snapshot?.available||snapshot.incompleteTail||snapshot.more||!status?.alive||status.permissionRequest||!['idle','ready-for-review'].includes(status.cliState))return false;
- if(snapshot.sessionId!==status.agentSessionId)return false;
- if(basis==='before-dispatch')return snapshot.turns.length===0||terminalBoundary(snapshot,status);
+ if(!snapshot||!status)return false;
+ const basis=r&&continuationBasis(r.runModel),evidence=agent?currentExecution(agent,{snapshot,status}):executionBoundary(snapshot,status);
+ if(!basis||!evidence?.ready)return false;
+ if(basis==='before-dispatch')return snapshot.turns.length===0||evidence.terminal;
  const input=r.runModel.facts.findLast(f=>f.type==='input');
  const migration=agent?.runtimeMigrations?.at(-1),binding=migration?.closedExecutions?.find(e=>e.runId===r.id);
  if(migration?.agentId===agent?.id&&migration.newRuntime?.workspaceId===agent.workspaceId&&binding&&binding.factsDigest===createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')&&binding.outcome===r.runModel.state.outcome){
   // The former managed runtime was proven closed before this same-Agent swap.
   // Artifact processes are not part of that proof. The replacement is observed now.
   if(snapshot.initialInputReady&&agent.initialInput)return snapshot.turns.length===0;
-  if(agent.launchReceipt?.workspaceId===agent.workspaceId)return terminalBoundary(snapshot,status);
+  if(agent.launchReceipt?.workspaceId===agent.workspaceId)return evidence.terminal;
  }
- return terminalBoundary(snapshot,status)&&snapshot.sessionId===input.sessionId&&correlate(r,snapshot).state===(r.runModel.state.outcome==='normal'?'completed':r.runModel.state.outcome);
+ return evidence.terminal&&snapshot.sessionId===input.sessionId&&correlate(r,snapshot).state===(r.runModel.state.outcome==='normal'?'completed':r.runModel.state.outcome);
 }
 // Read-only explanation shared by UI and secretary status. Saved facts establish
 // what was observed; only a fresh native boundary can offer an actual followup.
@@ -27,7 +28,7 @@ function continuationFacts(r,{run,agentId,snapshot,status,error,agent}={}){
  if(s.kind==='cancelled'||s.kind==='ended'&&s.outcome==='normal')return null;
  const basis=continuationBasis(model),input=model.facts.findLast(f=>f.type==='input'),terminal=model.facts.findLast(f=>f.type==='terminal');
  const ended=!!input&&s.kind==='ended'&&s.reason==='native-terminal'&&terminal?.sessionId===input.sessionId&&terminal?.turnId===input.turnId&&terminal?.outcome===s.outcome;
- const disconnected=agent?.agentModel?.observation?.connected===false||agent?.runtime?.alive===false;
+ const disconnected=agent&&(observedAgent(agent)?.observation?.connected===false||observedAgent(agent)?.observation?.process==='absent');
  const cause=error||r.error||null;
  const observe=agent&&model.phase==='work'&&s.kind!=='queued'?{operation:'status',...(run?{command:['status','--run',run]}:{}),responsible:'work-requester',instruction:'依頼元がstatusで登録先の受付・終端を再確認してください。接続設定の修正が必要なら、権限のある環境担当へ依頼してください。受付不明の入力は再送しません。'}:{operation:agent?'agents instructions':'agents list',...(agent?{agentId:agent.id}:{}),responsible:'authorized-runtime-operator',instruction:agent?'権限のある環境担当がAgentプロフィールとagents instructionsで登録・起動契約を確認し、登録先への接続を診断してください。この表示は保存記録で、statusによる秘書自身の再観測は行いません。再送・停止はしていません。':'依頼元がagents listで担当の登録を確認してください。担当を確認できるまで送信しません。'};
  const known=basis==='before-dispatch'?'この入力は送信前に拒否されました':ended?'保存記録では、この入力の終端を確認済みです':input?'入力受付を確認済みです。実作業の着手・成果・目的達成の証拠とは別です':'入力受付は確認できていません';
@@ -49,12 +50,15 @@ export function continuationStatus(r,options={}){
  const unresolved=normal?'応答の結果はまだ届いていません':repair?'担当の起動設定の修復が必要です':e.available?'どこまでできたか、成果と残作業の確認が必要です':e.unresolved?.includes('接続')?'接続と現在の実行状況を確認できません':e.observed==='native-terminal'?'今、安全に再開できるかは未確認です':'受付または応答の結果を確認できません';
  const continuation=normal?'応答中です。再開操作は不要です':repair?'設定の修復が必要です':e.available?'成果を確認してから、残りの作業を続けられます':'確認が済むまで、続けてよいか判断できません';
  const next=normal?'':repair?'秘書に担当の起動設定の修復を依頼してください':e.available?'秘書が成果を確認し、残りの作業を担当へ依頼します':e.next?.operation==='agents list'?'秘書に担当の登録確認を依頼してください':e.unresolved?.includes('接続')?'秘書に接続確認を依頼してください':'秘書に受付・応答の確認を依頼してください';
- return {...e,human:{compact:(!!options.agent&&['queued','sent','running'].includes(r.runModel.state.kind)&&!e.cause&&!r.errorCode&&options.agent?.agentModel?.observation?.connected!==false&&options.agent?.runtime?.alive!==false),known,unresolved,continuation,next}};
+ return {...e,human:{compact:(!!options.agent&&['queued','sent','running'].includes(r.runModel.state.kind)&&!e.cause&&!r.errorCode&&observedAgent(options.agent)?.observation?.connected!==false&&observedAgent(options.agent)?.observation?.process!=='absent'),known,unresolved,continuation,next}};
 }
 
 export function continuationScopeIntact(d,r){
  const b=r.purposeContinuation,q=d.data.requests.find(q=>q.id===r.humanRequestId),w=q?.requestGraph.nodes.find(w=>w.id===r.workId),actor=d.flow.run(b?.actorRunId);
- if(actor?.conversationSource?.kind==='agent'){try{addressedScope(d,actor,'continue',w?.id);}catch{return false;}}
+ if(actor){try{const context=inputContext(d,actor,{action:'followup',purpose:q?.purposeId||q?.id});
+  if(context?.materialOnly)followupHuman(d,actor,q);
+  else if(actor.conversationSource?.kind==='agent')addressedScope(d,actor,'continue',w?.id);
+ }catch{return false;}}
  if(b?.parentWorkId){
   const parent=q?.requestGraph.nodes.find(n=>n.id===b.parentWorkId);
   return !!w&&w.parentId===parent?.id&&parent.currentRunId===actor?.id&&(actor?.runModel.state.kind==='running'||actor?.runModel.state.kind==='ended'&&actor.runModel.state.outcome==='normal')&&!actor.runModel.supersededBy&&!parent.invalidatedRuns.includes(actor.id)&&w.currentRunId===r.id&&w.assignee===r.agentId&&w.state.kind==='active'&&JSON.stringify((parent.inbox||[]).map(i=>i.id))===JSON.stringify(b.parentInputIds);

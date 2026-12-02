@@ -48,3 +48,26 @@ test('purpose material encodes exact duplicate bodies once; every session can re
  assert.deepEqual(conversationMaterial(view,'run-22',{kind:'purpose',id:'job-0'}).content,material);
  assert.equal(JSON.stringify(view),before);
 });
+
+test('bounded batch returns exact materials with the same actor boundary and rejects partial foreign batches',()=>{
+ const v=fixture(),selectors=[{kind:'purpose',id:'job-0'},{kind:'turn',id:'run-0'}];
+ const result=conversationMaterial(v,'run-22',selectors);assert.deepEqual(result.materials,selectors.map(x=>conversationMaterial(v,'run-22',x)));
+ assert.throws(()=>conversationMaterial(v,'run-22',[...selectors,{kind:'turn',id:'foreign'}]),{status:404});
+ assert.throws(()=>conversationMaterial(v,'run-22',Array(17).fill(selectors[0])),{status:400});
+ assert.throws(()=>conversationMaterial(v,'run-0',selectors),{status:403});
+ const p=v.jobs.at(-1).purpose;for(const j of v.jobs)j.lifecycle.purpose=structuredClone(p);
+ const compact=conversationMaterial(v,'run-22',selectors[0]).content;
+ assert.deepEqual(compact.purpose,p);
+ assert(compact.jobs.every(j=>!Object.hasOwn(j.lifecycle,'purpose')));
+});
+
+test('material preserves all decision prose and both current work and purpose meanings without UI duplicates',()=>{
+ const v=fixture(),d={id:'decision',kind:'question',reason:'全文の理由',question:'人間への質問',state:'committed'};
+ v.jobs.at(-1).purpose.decision=d;v.purposeDecisions=[{...d,purposeId:'job-0'}];
+ v.jobs[0].lifecycle={code:'human-question',label:'回答が必要',questionText:'人間への質問',purpose:v.jobs.at(-1).purpose,instruction:'duplicated UI excerpt',execution:{code:'completed',label:'完了',workId:'work',runId:'run',humanApproval:'not-inferred'}};
+ const x=conversationMaterial(v,'run-22',{kind:'purpose',id:'job-0'}).content;
+ assert.equal(x.purpose.decision.state,'committed');assert.equal(x.decisions[0].reason,'全文の理由');assert.equal(x.decisions[0].question,'人間への質問');
+ assert.equal(x.jobs[0].lifecycle.code,'human-question');assert.equal(x.jobs[0].lifecycle.execution.code,'completed');assert.equal(x.jobs[0].lifecycle.questionText,'人間への質問');assert(!JSON.stringify(x).includes('duplicated UI excerpt'));
+ assert.throws(()=>conversationMaterial(v,'run-22',[{kind:'turn',id:'run-0'},{kind:'turn',id:'run-0'}]),{status:400});
+ v.runs[0].instruction='x'.repeat(131072);assert.throws(()=>conversationMaterial(v,'run-22',[{kind:'turn',id:'run-0'}]),{status:413});assert.equal(conversationMaterial(v,'run-22',{kind:'turn',id:'run-0'}).content.instruction.length,131072);
+});
