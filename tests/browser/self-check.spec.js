@@ -9,3 +9,16 @@ test('health view is quiet normally, identifies problems, survives disconnect an
  await page.reload();await expect(box.locator('summary')).toHaveText('村の検査は一時停止中');expect(probes).toBe(1);
  await page.unroute('**/api/direct/self-check');await page.route('**/api/direct/self-check',route=>route.abort());await page.reload();await expect(box.locator('summary')).toHaveText('村の検査情報を取得できません');await page.screenshot({path:info.outputPath('unavailable.png')});
 });
+
+test('saved diagnostic pages show omission and reject mixed snapshots without starting a probe',async({page},info)=>{
+ let reads=0,probes=0,at=123;
+ await page.route('**/api/direct/self-check**',r=>{reads++;const u=new URL(r.request().url()),offset=Number(u.searchParams.get('offset')||0),expected=u.searchParams.get('at');
+  if(expected&&Number(expected)!==at)return r.fulfill({status:409,json:{error:'updated'}});
+  return r.fulfill({json:{lastCompleted:at,snapshotAt:at,totalChecks:300,issueCount:300,offset,omittedChecks:offset?256:44,nextOffset:offset?null:256,checks:Array.from({length:offset?44:256},(_,i)=>({state:'unconfirmed',target:'項目'+(offset+i),impact:'未確認',next:'保存証拠を確認'}))}});
+ });
+ await page.route('**/api/direct/human/self-check',r=>{probes++;return r.fulfill({json:{}});});
+ await page.goto('/agents');const box=page.locator('#self-check');await box.locator('summary').click();await expect(box).toContainText('全 300件中 1〜256件');
+ await box.getByRole('button',{name:'次の検査項目'}).click();await expect(box).toContainText('項目299');await expect(box.locator('summary')).toContainText('確認が必要');expect(probes).toBe(0);
+ await page.screenshot({path:info.outputPath('saved-page-two.png')});
+ await box.getByRole('button',{name:'先頭へ'}).click();at=124;await box.getByRole('button',{name:'次の検査項目'}).click();await expect(box).toContainText('検査が更新されました');await box.getByRole('button',{name:'最新の一覧'}).click();await expect(box).toContainText('全 300件中 1〜256件');expect(probes).toBe(0);expect(reads).toBeLessThan(10);
+});

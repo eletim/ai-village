@@ -1,3 +1,4 @@
+import {ownsResponse} from './run-lifecycle.mjs';
 import {isDiagnosticRun} from './self-check-reservation.mjs';
 import {continuationBoundary} from './purpose-continuation.mjs';
 import {initializePurposeContinuation} from './run-lifecycle.mjs';
@@ -183,7 +184,7 @@ export class RequestFlow {
   const a=this.d.writableAgent(this.d.agent(w.assignee));
   // Native receipt is observed independently; never wait on transport under the graph lock.
   this.d.writableAgent(a);
-  if(!accepted(r)||!r.inputId||!r.turnId||!r.sessionId)fail('native prompt-submit/turnの受付をまだ照合できません');
+  if(!accepted(r)||!ownsResponse(r)||!r.inputId||!r.turnId||!r.sessionId)fail('native prompt-submit/turnの受付をまだ照合できません');
   if(!['running','completed'].includes(runState(r)))fail('正常な実行runではありません: '+runState(r));
   return r;
  }

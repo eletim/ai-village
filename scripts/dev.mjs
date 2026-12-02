@@ -1,3 +1,4 @@
+import {checkPageQuery} from '../server/self-check-page.mjs';
 import {ChangeStream} from '../server/change-stream.mjs';
 import {humanUI} from '../server/human-ui.mjs';
 import {receiveUpload} from '../server/upload-limits.mjs';
@@ -60,7 +61,7 @@ const handleRequest = async (req, res) => {
     if (pathname.startsWith('/api/')) {
       if (pathname.startsWith('/api/direct')) {
         if(req.method==='GET'&&pathname==='/api/direct/rules'){const params=new URL(req.url,'http://localhost').searchParams;return json(res,200,params.get('action')&&params.get('phase')==='work'?direct.rulesFor(params.get('agentId')).action(params.get('action')):direct.rulesFor(params.get('agentId')).specification(params.get('phase')||'work'));}
-        if(req.method==='GET'&&pathname==='/api/direct/self-check')return json(res,200,direct.selfCheck?.snapshot()||{error:'検査は未起動です',checks:[]});
+        if(req.method==='GET'&&pathname==='/api/direct/self-check')return json(res,200,direct.selfCheck?.snapshot(checkPageQuery(new URL(req.url,'http://localhost').searchParams))||{error:'検査は未起動です',checks:[]});
         if(req.method==='GET'&&pathname==='/api/direct/events')return changeStream.connect(req,res);
         if(req.method==='GET' && pathname==='/api/direct/usage')return json(res,200,await weeklyUsage.get());
         if(req.method==='GET' && pathname==='/api/direct/requests')return json(res,200,{requests:direct.flow.list()});

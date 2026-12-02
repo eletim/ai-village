@@ -1,0 +1,13 @@
+A native receipt and response ownership are separate facts.
+A unique full-input match after the dispatch checkpoint records acceptance even
+when other inputs are present. Duplicate matches, partial streams, replaced
+files and changed sessions still cannot prove acceptance. Steering requires the
+original verified target/adjacent-Claude boundary before this separation applies.
+
+Unmanaged competing input records input-conflict in the existing run facts. This
+fact survives restarts and transient observation errors. It prevents actor use
+and normal terminal attribution; it does not extend the saved human permission.
+A verified terminal after the accepted input closes tracking as unconfirmed with
+response-ownership-unconfirmed. Native history remains available independently.
+Managed steering continues to use priorInputs and supersession. No replay or
+historical outcome migration is introduced. Existing ended runs are unchanged.
