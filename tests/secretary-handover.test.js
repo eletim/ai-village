@@ -114,3 +114,10 @@ test('cancelled history and blocked diagnostic remain readable, immutable and ne
  assert.ok(JSON.stringify(material).includes('未配送の診断資料'));
  assert.equal(f.service.flow.run(report.id).runModel.state.outcome,'unconfirmed');
 });
+
+test('recovery plan derives stopped, pending and unavailable material without changing facts',async t=>{
+ const {d,old,target,queued,args}=await setup(t);let plan=d.secretaryHandoverPlan(old.id,target.id);assert(plan.recovery.stopped);assert(plan.recovery.unsent.includes(queued.id));
+ changeRun(queued,{type:'dispatch-blocked',actor:'program',at:Date.now(),reason:'target-unavailable-before-dispatch'});const saved=structuredClone(queued);
+ plan=d.secretaryHandoverPlan(old.id,target.id);assert(!plan.recovery.unsent.includes(queued.id));assert(plan.recovery.unconfirmed.some(x=>x.runId===queued.id));assert.deepEqual(queued,saved);
+ const receipt=await d.handoverSecretary(old.id,args());assert.deepEqual(await d.handoverSecretary(old.id,JSON.parse(receipt.payload)),receipt);assert.deepEqual(queued,saved);
+});

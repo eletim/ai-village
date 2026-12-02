@@ -91,7 +91,8 @@ export function executionBoundary(snapshot,status,{freshClaude=false,setupRequir
  const staleBusy=terminal&&!pending&&status.cliState==='busy';
  const ready=available&&process==='alive'&&!pending&&!running&&!newerInput&&(['idle','ready-for-review'].includes(status.cliState)||staleBusy);
  const steerable=available&&process==='alive'&&activity==='running'&&status.cliState==='busy'&&!pending;
- return {available,terminal,ready,steerable,staleBusy,process,activity,reason:staleBusy?'stale-busy-after-native-terminal':!available?'native-boundary-unconfirmed':pending?'permission-required':'native-observed'};
+ const observationReason=sessionConflict?'session-mismatch':snapshot?.incompleteTail?'native-incomplete-tail':snapshot?.more?'native-page-incomplete':!snapshot?.available?(snapshot?.reason||'native-unavailable'):!status?.agentSessionId?'session-unavailable':pending?'permission-required':null;
+ return {available,terminal,ready,steerable,staleBusy,process,activity,observationReason,reason:staleBusy?'stale-busy-after-native-terminal':!available?'native-boundary-unconfirmed':pending?'permission-required':'native-observed'};
 }
 // Read-only compatibility for existing callers; no independent interpretation.
 export const terminalBoundary=(snapshot,status)=>executionBoundary(snapshot,status).terminal;
