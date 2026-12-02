@@ -193,3 +193,7 @@ footer{font-variant-numeric:tabular-nums}
 #self-check { margin: .5rem 1rem; font-size: .85rem; }
 #self-check p { margin: .4rem 0; }
 #self-check button { margin-right: .5rem; }
+
+#self-check-notices { margin: .5rem 1rem; font-size: .9rem; }
+#self-check-notices:empty { display: none; }
+#self-check-notices p { margin: .4rem 0; }
