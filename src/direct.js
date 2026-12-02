@@ -822,4 +822,4 @@ $('#suspended-projects').addEventListener('toggle',()=>{try{localStorage.setItem
 
 bindRequestComposition({state:()=>state,api,refresh,newId:newRequestId});
 
-const healthView=selfCheckView();void healthView.update();subscribeChanges(()=>healthView.update(),{onDisconnect:()=>healthView.disconnected()});
+const healthView=selfCheckView();void healthView.update();subscribeChanges(()=>healthView.connected(),{onDisconnect:()=>healthView.disconnected()});
