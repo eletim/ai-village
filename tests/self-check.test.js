@@ -98,5 +98,6 @@ test('presentation follows actual diagnostic authority and reservation, not old 
  let p=show();assert.equal(p.investigations[0].state,'waiting');assert.equal(p.notices.length,0);
  await reconcileDiagnosticReservation(s,q,w,[bad()],Date.now());await s.tick();const r=s.flow.run(w.currentRunId);await f.submit(r);
  p=show();assert.equal(p.investigations[0].state,'working');assert.equal(p.notices.length,0);
+ const secretary=s.data.agents.find(a=>a.id===s.data.conversations.find(c=>c.id===q.conversationId).agentId);secretary.deletedAt='test-retired';p=show();assert.equal(p.investigations[0].state,'report-unconfirmed');assert.equal(p.notices[0].kind,'reporting');delete secretary.deletedAt;
  q.instruction+=' invalidated';p=show();assert.equal(p.investigations[0].state,'unconfirmed');assert.equal(p.notices[0].kind,'reporting');
 });

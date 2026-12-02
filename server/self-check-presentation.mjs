@@ -28,9 +28,10 @@ export function selfCheckPresentation(d,registrations,checks,activeRuns){
   const working=valid&&r?.runModel?.state.kind==='running';
   const waiting=valid&&s?.event==='self-check'&&s.status==='scheduled'&&r?.runModel?.state.kind==='ended'&&r.runModel.state.outcome==='normal';
   const queued=valid&&['queued','sent'].includes(r?.runModel?.state.kind);
+  const stalled=queued&&checks.some(c=>c.id==='queue'&&c.subject===r.id&&c.state==='abnormal');
   const secretaryReady=live(secretary)&&runtimeGate(secretary).code==='ready';
-  const state=!valid?'unconfirmed':!secretaryReady?'report-unconfirmed':working?'working':waiting?'waiting':queued?'queued':'not-waiting';
-  const labels={unconfirmed:'診断の現在の許可・担当の対応付けを確認できません','report-unconfirmed':'秘書への報告経路を確認できません',working:'診断担当が受付済みの作業を実行中',waiting:'診断のイベント待ち',queued:'診断担当への受付待ち','not-waiting':'診断のイベント待ち予約を確認できません'};
+  const state=!valid?'unconfirmed':!secretaryReady?'report-unconfirmed':working?'working':stalled?'receipt-unconfirmed':waiting?'waiting':queued?'queued':'not-waiting';
+  const labels={'receipt-unconfirmed':'診断担当への入力が長く受付待ちです',unconfirmed:'診断の現在の許可・担当の対応付けを確認できません','report-unconfirmed':'秘書への報告経路を確認できません',working:'診断担当が受付済みの作業を実行中',waiting:'診断のイベント待ち',queued:'診断担当への受付待ち','not-waiting':'診断のイベント待ち予約を確認できません'};
   investigations.push({name:a.name,state,text:labels[state],pending:Object.values(w.selfResume?.diagnostics?.episodes||{}).filter(e=>!e.resolvedAt&&!e.deliveryId).length});
  }
  if(investigations.length&&!investigations.some(i=>['working','waiting','queued'].includes(i.state)))notices.push({kind:'reporting',text:'自動の診断報告を確認できません。管理担当への確認が必要です。'});
