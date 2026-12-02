@@ -16,7 +16,7 @@ export function selfCheckPresentation(d,registrations,checks,activeRuns){
   for(const id of ids){
    const q=data.requests.find(q=>q.id===id&&q.conversationId===c.id);if(!q||q.integrity)continue;
    const j=conversationJob(data,q);
-   if(j.code==='human-question')notices.push({kind:'question',text:j.questionText,context:j.instruction,...link(c)});
+   if(j.code==='human-question')notices.push({kind:'question',text:j.questionText,context:data.projects?.find(p=>p.id===c.projectId)?.name||'秘書の確認事項',...link(c)});
   }
  }
  for(const [qid,wid] of registrations){
