@@ -60,7 +60,7 @@ export function executionVerdict(a,host,hasCurrentWork,now=Date.now()){
   ok:v=>v.matches,impact:'端末の処理中表示とnative終端証拠が食い違っています',
   next:'基盤担当が同じsession・入力・turnの終端を確認してください。継続は依頼元の通常操作で再照合し、失敗を成功化・自動再送しません'},now);
  if(row.state==='healthy'){row.impact='現在の実行証拠に不一致は観測されていません';row.next='操作の入口で新しい証拠と元許可を再照合します';}
- if(row.state==='unconfirmed')row.impact='現在の実行・継続対象を判定するnative証拠が不足しています';
+ if(row.state==='unconfirmed'){row.impact='現在の実行・継続対象を判定するnative証拠が不足しています';if(proof?.observationReason)row.facts.reason=proof.observationReason;}
  if(row.state==='not-applicable'){row.impact='現在の実行・継続対象がないため、この照合は対象外です';row.next='操作の入口では新しい証拠で確認します。Agent全体の正常を保証する判定ではありません';}
  return row;
 }
