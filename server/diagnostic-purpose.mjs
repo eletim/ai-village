@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {deliveryOf,purposeId} from './conversation-purpose.mjs';
+import {conversationRunOwner,conversationRequestOwner} from './conversation-request-owner.mjs';
 import {accepted} from './run-lifecycle.mjs';
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const permission=q=>hash([q.instruction,q.requestedBy,q.purposeId]);
@@ -10,7 +11,7 @@ function savedRegistration(d,c,actor,authorization){
  let origin;
  if(actor.id!==source.id){
   const e=deliveryOf(c,actor);origin=e&&d.data.requests.find(q=>q.id===e.humanRequestId);
-  if(!origin||origin.integrity||origin.conversationId!==c.id||origin.requestedBy?.agentId!==c.agentId||JSON.stringify(origin.requestedBy.authorization)!==JSON.stringify(authorization)||origin.requestGraph?.nodes.filter(w=>w.parentId===null&&w.state.kind!=='withdrawn').length!==1)throw Error('現在の正式結果配送と元目的の診断許可が一致しません');
+  if(!origin||origin.integrity||origin.conversationId!==c.id||!conversationRequestOwner(d.data,c,origin,origin.requestGraph?.nodes.find(w=>w.parentId===null))||JSON.stringify(origin.requestedBy.authorization)!==JSON.stringify(authorization)||origin.requestGraph?.nodes.filter(w=>w.parentId===null&&w.state.kind!=='withdrawn').length!==1)throw Error('現在の正式結果配送と元目的の診断許可が一致しません');
  }
  return {kind:'village-read-report',humanRunId:source.id,registrationRunId:actor.id,quote:authorization.quote,sourceHash:hash(source.instruction),...(origin?{originRequestId:origin.id,originPurposeId:purposeId(origin),originPermission:permission(origin),deliveryId:actor.conversationSource.deliveryId}:{})};
 }
@@ -20,7 +21,7 @@ export function diagnosticRegistration(d,c,actor,authorization){
 }
 export function diagnosticRegistrationIntact(d,q,g){
  const c=d.data.conversations.find(c=>c.id===q.conversationId),actor=d.flow.run(g.registrationRunId||g.humanRunId),source=d.flow.run(g.humanRunId);
- if(!c||!actor||actor.agentId!==c.agentId||q.requestedBy.actorRunId!==actor.id||!accepted(actor)||!source)return false;
+ if(!c||!actor||!conversationRunOwner(d.data,c,actor)||q.requestedBy.actorRunId!==actor.id||!accepted(actor)||!source)return false;
  // Old direct-human registrations used the raw instruction digest.
  const sourceHash=g.registrationRunId?hash(source.instruction):createHash('sha256').update(source.instruction).digest('hex');
  if(g.sourceHash!==sourceHash)return false;
