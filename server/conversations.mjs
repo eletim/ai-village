@@ -1,3 +1,4 @@
+import {ownsResponse} from './run-lifecycle.mjs';
 import {diagnosticReports} from './diagnostic-reports.mjs';
 import {diagnosticRegistration} from './diagnostic-purpose.mjs';
 import {inputScope,addressedScope,resolveInput,resolveInformation,inputContext,informationText} from './conversation-input-scope.mjs';
@@ -185,7 +186,7 @@ export class Conversations {
  actor(c,id){
   if(this.d.flow.run(id)?.relaySuperseded)fail('後継へ失効したrelay actorです',403);
   const r=this.currentActor(this.d.flow.run(id)),a=this.d.writableAgent(this.d.agent(c.agentId));
-  if(a.location!=='mayor'||a.projectId!==c.projectId||!r||r.agentId!==a.id||r.conversationId!==c.id||!accepted(r)||!r.inputId||!r.turnId||!r.sessionId||runState(r)!=='running')fail('受付照合済みの実行中秘書会話runだけが操作できます',403);
+  if(a.location!=='mayor'||a.projectId!==c.projectId||!r||r.agentId!==a.id||r.conversationId!==c.id||!accepted(r)||!ownsResponse(r)||!r.inputId||!r.turnId||!r.sessionId||runState(r)!=='running')fail('受付照合済みの実行中秘書会話runだけが操作できます',403);
   return r;
  }
  authorize(c,r,authorization){

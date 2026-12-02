@@ -705,6 +705,11 @@ export class DirectAgents {
         }
         const observation=correlate(r,snapshot);
         observeRun(r,observation,snapshot);
+        if(observation.receipt){
+          r.acceptedAt ||= now();Object.assign(r,observation.receipt);
+          // Unowned output must not become a reply or an authorization carrier.
+          delete r.livePreview;delete r.output;delete r.finalOutput;
+        }
         if(observation.turnId&&a.location==='mayor'&&r.conversationId)r.livePreview=observation.livePreview;else if(r.livePreview)delete r.livePreview;
         if(observation.turnId){r.acceptedAt ||= now();r.turnId=observation.turnId;r.sessionId=observation.sessionId;r.inputId ||= observation.inputId;if(typeof observation.output==='string')r.output=observation.output;if(typeof observation.finalOutput==='string')r.finalOutput=observation.finalOutput;}
         if(observation.turnId&&r.steerTarget){
@@ -740,7 +745,8 @@ export class DirectAgents {
           const boundary=latest&&['completed','interrupted','failed'].includes(latest.state)&&(
             (sameStream&&snapshot.inputs.some(i=>i.offset>checkpoint.cursor&&i.turnId===latest.id))||
             (oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId));
-          if(observation.state==='unknown'&&snapshot.available&&((oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId)||observation.reason==='session-changed'||(boundary&&agentControls(a).activityState==='idle'))){changeRun(r,{type:'lost',actor:'program',at:Date.now(),reason:oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId?'session-changed':'turn-ended-without-marker'});r.inputReleasedAt ||= now();}
+          if(observation.state==='unknown'&&observation.receipt&&observation.responseBoundary){changeRun(r,{type:'lost',actor:'program',at:Date.now(),reason:'response-ownership-unconfirmed'});r.inputReleasedAt ||= now();}
+          else if(observation.state==='unknown'&&snapshot.available&&((oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId)||observation.reason==='session-changed'||(boundary&&agentControls(a).activityState==='idle'))){changeRun(r,{type:'lost',actor:'program',at:Date.now(),reason:oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId?'session-changed':'turn-ended-without-marker'});r.inputReleasedAt ||= now();}
         }
       }
       for(const row of this.data.runs.filter(r=>r.agentId===a.id))settleSupersededConversation(row,snapshot,this.data.runs);
