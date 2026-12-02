@@ -1,3 +1,4 @@
+import {executionBoundary} from '../server/runtime-events.mjs';
 import {receipt} from './model-fixtures.mjs';
 import {testView} from './model-fixtures.mjs';
 import test from 'node:test';
@@ -22,7 +23,7 @@ test('saved flags cannot override observations and reports never gate send contr
  agentChange(a,{type:'observe',actor:'program',observation:{...idle,process:'absent'}});assert.equal(testView(a).state,'terminated');
 });
 test('permission is structured evidence even when native history is unavailable',()=>{
- const observation=runtimeObservation({alive:true,cliState:'waiting-for-permission',permissionRequest:{toolName:'Bash'}},{available:false,turns:[],inputs:[]});
+ const observation=runtimeObservation(executionBoundary({available:false,turns:[],inputs:[]},{alive:true,cliState:'waiting-for-permission',permissionRequest:{toolName:'Bash'}}));
  assert.equal(observation.activity,'input-needed');assert.equal(observation.process,'alive');
  const disconnected=bindAgent({id:'a'});agentChange(disconnected,{type:'observe',actor:'program',observation:{...idle,connected:false}});assert.equal(testView(disconnected).canQueue,false);
 });

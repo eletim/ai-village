@@ -15,7 +15,7 @@ async function setup(t,{wait=true}={}){
  const r=s.flow.run(receipt.runId);await s.tick();await f.submit(r);const q=s.flow.root(r.humanRequestId),w=s.flow.work(q,r.workId);const arm=run=>s.flow.selfResume({humanRequestId:q.id,workId:w.id,actorRunId:run.id,operationId:randomUUID(),expectedVersion:w.selfResume?.version||0,event:'self-check',at:null,text:'村の診断だけを確認'});await arm(r);if(wait){await handle(s,r);await f.complete(r);}return {...f,s,r,q,w,arm,human};
 }
 
-async function incident(t){const x=await setup(t),{s,q,w}=x;await x.complete(x.human);await reconcileDiagnosticReservation(s,q,w,[bad()],Date.now());await s.tick();const run=s.flow.run(w.currentRunId);await x.submit(run);return {...x,run};}
+async function incident(t,rows=[bad()]){const x=await setup(t),{s,q,w}=x;await x.complete(x.human);await reconcileDiagnosticReservation(s,q,w,rows,Date.now());await s.tick();const run=s.flow.run(w.currentRunId);await x.submit(run);return {...x,run};}
 const args=(q,w,r)=>({humanRequestId:q.id,workId:w.id,actorRunId:r.id,operationId:randomUUID(),kind:'progress',text:'所有対象の異常を確認。修復せず状況を報告。'});
 test('diagnostic progress reaches one normal secretary report delivery; rearm/restart do not repeat',async t=>{
  const x=await incident(t),{s,q,w,run}=x;const n=new VillageNotifier({dir:s.dir,environment:{VILLAGE_OFFICE_URL:'http://village.test/agents'}});await n.init();n.deliveryGate=s.notifier.deliveryGate;let sends=0;n.send=async()=>{sends++;throw Error('外部送信禁止');};s.notifier=n;const a=args(q,w,run);const report=await s.flow.reporting.report(a);assert.deepEqual(await s.flow.reporting.report(a),report);
@@ -44,4 +44,14 @@ test('previously persisted report is delivered after upgrade without another dia
  const upgraded=await x.restart();await upgraded.tick();const events=upgraded.conversations.record(c.id).deliveries.filter(e=>e.humanRequestId===q.id);assert.equal(events.length,1);assert.equal(events[0].id,'report:'+report.id);
  const secretary=upgraded.flow.run(events[0].runId);assert.match(secretary.instruction,/村の異常診断の報告/);assert.match(secretary.instruction,/待機を維持/);assert.doesNotMatch(secretary.instruction,/人間がこの仕事を終了/);assert.equal(secretary.requiresPurposeDecision,undefined);
  assert.equal(upgraded.flow.root(q.id).requestGraph.nodes[0].runIds.length,count);await upgraded.tick();assert.equal(upgraded.conversations.record(c.id).deliveries.filter(e=>e.humanRequestId===q.id).length,1);
+});
+
+test('execution-boundary incident reaches secretary humanAnswer through OFF common report path',async t=>{
+ const row={id:'execution-boundary',subject:'owned-agent',root:'owned-agent',state:'abnormal',observedAt:Date.now(),facts:{reason:'stale-busy-after-native-terminal'}};
+ const x=await incident(t,[row]),{s,q,w,run}=x;
+ const n=new VillageNotifier({dir:s.dir,environment:{VILLAGE_OFFICE_URL:'http://village.test/agents'}});await n.init();n.deliveryGate=s.notifier.deliveryGate;let sends=0;n.send=async()=>{sends++;throw Error('禁止');};s.notifier=n;
+ const report=await s.flow.reporting.report(args(q,w,run));await x.arm(run);await handle(s,run);await x.complete(run);
+ const c=s.conversations.record(q.conversationId),e=c.deliveries.find(e=>e.id==='report:'+report.id);assert(e);assert(e.material.diagnostic.episodes.some(e=>e.key==='owned-agent'));assert(w.selfResume.diagnostics.episodes['owned-agent'].checks.includes('execution-boundary:owned-agent'));
+ const secretary=s.flow.run(e.runId);await x.submit(secretary);await x.complete(secretary);assert(s.conversations.get(q.conversationId).runs.find(r=>r.id===secretary.id).humanAnswer);assert.equal(secretary.notification.reason,'project-external-notifications-disabled');assert.equal(sends,0);
+ await s.tick();assert.equal(c.deliveries.filter(e=>e.id==='report:'+report.id).length,1);assert.equal(w.state.kind,'active');assert.equal(w.selfResume.current.status,'scheduled');
 });
