@@ -1,3 +1,4 @@
+import {selfCheckPresentation} from '../server/self-check-presentation.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -89,4 +90,13 @@ for(const queued of [false,true])test('formal diagnostic withdrawal rejects '+(q
  const {s,q,w,human}=await setup(t);if(queued)await reconcileDiagnosticReservation(s,q,w,[bad()],Date.now());
  await s.conversations.withdraw({conversationId:q.conversationId,actorRunId:human.id,operationId:randomUUID(),humanRequestId:q.id,instruction:'診断運用を停止',authorization:{runId:human.id,quote:human.instruction}});
  if(queued){const i=w.inbox.find(i=>i.diagnostic);assert(!diagnosticInputsIntact(s,{humanRequestId:q.id,workId:w.id,inboxBatch:[i.id]}));}else{await reconcileDiagnosticReservation(s,q,w,[bad()],Date.now());assert.equal(w.inbox.filter(i=>i.diagnostic).length,0);}
+});
+
+test('presentation follows actual diagnostic authority and reservation, not old registrations',async t=>{
+ const {s,q,w,arm,...f}=await setup(t);const regs=new Map([[q.id,w.id]]),show=()=>selfCheckPresentation(s,regs,[],new Map());
+ // The fixture secretary is currently observed; use its existing fresh observation.
+ let p=show();assert.equal(p.investigations[0].state,'waiting');assert.equal(p.notices.length,0);
+ await reconcileDiagnosticReservation(s,q,w,[bad()],Date.now());await s.tick();const r=s.flow.run(w.currentRunId);await f.submit(r);
+ p=show();assert.equal(p.investigations[0].state,'working');assert.equal(p.notices.length,0);
+ q.instruction+=' invalidated';p=show();assert.equal(p.investigations[0].state,'unconfirmed');assert.equal(p.notices[0].kind,'reporting');
 });
