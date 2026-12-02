@@ -16,7 +16,10 @@ export function selfCheckView(){
    if(disconnected)notice('村の更新接続を確認できません。入力の再送はせず、接続状況をご確認ください。');
    if(s.error)notice(s.error);
    if(s.paused)notice('村の定期検査は一時停止中です。現在の状態を継続確認していません。');
-   for(const n of s.notices||[])notice((n.kind==='question'?'確認が必要です：':'')+n.text+(n.context?'（'+n.context+'）':''),n);
+   for(const n of s.notices||[]){
+    const text=(n.kind==='question'?'秘書からの確認：':'')+n.text+(n.context?'（'+n.context+'）':'');
+    if(n.kind==='question'&&text.length>160){const p=notice(text.slice(0,140)+'…',n),details=document.createElement('details'),heading=document.createElement('summary');heading.textContent='確認事項の全文';details.append(heading);paragraph(details,text);p.after(details);}else notice(text,n);
+   }
    summary.textContent='村の状態'+(!s.lastCompleted?'（初回観測待ち）':'');body.replaceChildren();
    paragraph(body,'検査 '+s.totalChecks+'件 / 要確認 '+s.issueCount+'件。要確認には未観測も含み、人間の操作が必要な件数ではありません。');
    if(s.omittedChecks)paragraph(body,'全 '+s.totalChecks+'件中 '+(s.offset+1)+'〜'+(s.offset+s.checks.length)+'件。非表示項目は正常とは限りません。');
