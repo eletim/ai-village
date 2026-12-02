@@ -14,7 +14,7 @@ export function humanProjection(data){
  const view=structuredClone(data),protectedRequests=new Map((data.requests||[]).filter(q=>q.reportMode===true&&!q.integrity).map(q=>[q.id,q]));
  const protectedRuns=data.runs.filter(r=>protectedRequests.has(r.humanRequestId));
  for(const a of view.agents){
-  if(a.location==='mayor'&&a.projectId){a.conversationControl=conversationControl(a);a.conversationWork=conversationSummary(data,a);}
+  if(a.location==='mayor'&&a.projectId){a.conversationControl=conversationControl(data.agents.find(source=>source.id===a.id));a.conversationWork=conversationSummary(data,a);}
   const owned=protectedRuns.filter(r=>r.agentId===a.id);
   const hidden=owned.filter(r=>r.phase==='report'||protectedRequests.get(r.humanRequestId).status==='completed');
   a.nativeTurns=(a.nativeTurns||[]).filter(t=>!hidden.some(r=>{
