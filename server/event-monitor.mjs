@@ -74,7 +74,9 @@ export class EventMonitor {
  refreshExpired(now=Date.now()){
   const due=this.d.data.agents.filter(a=>a.tabId&&a.agentModel?.intent!=='stop'&&this.hosts.get(hostKey(a))?.ready&&!this.running.has(a.id)&&
    now-(Date.parse(a.lastCheckedAt)||0)>=observationMaxAge-60000).sort((a,b)=>(Date.parse(a.lastCheckedAt)||0)-(Date.parse(b.lastCheckedAt)||0));
-  for(const a of due.slice(0,2))this.invalidate(a.id);
+  // Admit all due reads; HostEvents already bounds concurrent commands per host.
+  // A per-tick quota delays admission even while transport capacity is idle.
+  for(const a of due)this.invalidate(a.id);
   if(due.length)this.d.events?.emit('change');
  }
  close(){this.closed=true;clearTimeout(this.timer);for(const h of this.hosts.values())h.close();this.hosts.clear();}
