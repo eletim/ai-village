@@ -786,7 +786,9 @@ export class DirectAgents {
       }
     })();
     this.progressTask=task;
-    try{await task;}finally{if(this.progressTask===task)this.progressTask=null;}
+    // A failed pass has not consumed the pending work. The normal observer
+    // may retry progression without needing a new mutation or human input.
+    try{await task;}catch(error){this.progressDirty=true;throw error;}finally{if(this.progressTask===task)this.progressTask=null;}
   }
   async tick(){
     const tasks=[];

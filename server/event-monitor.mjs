@@ -57,7 +57,7 @@ export class EventMonitor {
     }
     // progress() already coalesces its own work. Slow dispatch must not hold
     // this observation slot and suppress fresh reads of the same Agent.
-    if(observation?.changed)void this.d.progress().catch(error=>{this.error=error.message;});
+    if(observation?.changed||this.d.progressDirty&&!this.d.progressTask)void this.d.progress().catch(error=>{this.error=error.message;});
     if(observation?.more||observation?.reason==='index-catching-up')this.dirty.add(id);
    }
   }catch(error){this.error=error.message;}finally{this.running.delete(id);}
