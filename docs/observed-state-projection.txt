@@ -72,3 +72,7 @@ dirty/runningと通信待ちqueueへ渡すことで、この入場待ちを除�
 観測後のprogressは既存progressTask/progressDirtyで集約する。monitorのrunningを
 progress完了まで保持しない。他仕事の遅いdispatchが同Agentの次の無効化を
 妨げないよう非同期に起動し、失敗は既存monitor.errorへ報告する。新queueなし。
+
+進行処理の失敗は既存progressDirtyを保持する。次の通常観測は観測値に変更がなくても、
+progressTaskがなければ未完了の進行処理を再開する。独立retry timerは作らない。
+再開は通常dispatchの受付/送信済み判定を通り、受付不明入力をqueuedへ戻さない。
