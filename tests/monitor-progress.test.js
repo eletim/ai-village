@@ -19,3 +19,13 @@ test('scoped observation rollback preserves unrelated requests and existing obje
  await assert.rejects(s.persist(async()=>{a.name='bad';await s.save();},{agent:a}),/disk failure/);
  assert.deepEqual(a,before);s.store.write=original;
 });
+test('complete monitor latency includes Agent lock wait and cannot become health or mutable proof',async t=>{
+ const {EventMonitor}=await import('../server/event-monitor.mjs'),{SelfCheck}=await import('../server/self-check.mjs');
+ const f=await fixture(t),s=f.service,a=f.agents[0];t.after(()=>s.close());
+ s.selfCheck=new SelfCheck(s);const m=new EventMonitor(s);s.progress=async()=>{};
+ const held=s.locked(a.id,()=>new Promise(r=>setTimeout(r,35)));
+ m.dirty.add(a.id);m.running.add(a.id);await m.drain(a.id);await held;
+ const metric=s.selfCheck.evidence.values.get('observation-latency:local');assert(metric.value.ms>=30);assert.equal(metric.value.count,1);
+ const view=s.selfCheck.snapshot();assert.equal(view.observationLatency.local.value.count,1);view.observationLatency.local.value.ms=-1;assert(metric.value.ms>=30);
+ await s.selfCheck.collect();assert(!s.selfCheck.checks.some(c=>c.id.startsWith('observation-latency')));
+});

@@ -45,7 +45,7 @@ status/native再読取を行う。読取途中の世代交代は採用しない�
 遅延stdoutイベントも採用しない。新しいready正本や永続台帳は持たない。
 
 更新を通知しない実装・通知欠落の場合、共通currentExecutionは観測から
-5分を超えた証拠を使用しない。既存SelfCheckの30秒tickが4分以上経過した
+5分を超えた証拠を使用しない。既存SelfCheckの30秒tickが3分以上経過した
 Agentを古い順にすべて既存invalidateへ渡す。通信の同時実行は既存HostEventsの
 接続先ごと最大2 commandで制限し、tick当たりの対象数では制限しない。
 新timerや高頻度HTTP pollはない。
@@ -59,3 +59,13 @@ Agentを古い順にすべて既存invalidateへ渡す。通信の同時実行�
 dirty/runningと通信待ちqueueへ渡すことで、この入場待ちを除去した。
 観測コスト自体が残り時間を超える場合やhost断は不明のままとする。
 期限延長・正常偽装・新schedulerは行わない。モデル入力も追加しない。
+
+更新余裕: TTL300秒は維持し、再観測開始を180秒にする。最悪tick位相30秒を
+除く90秒がqueue・lock・複数command・保存の予算となる。10体×6秒の旧近似
+では最大age299秒から239秒へ改善。対象が倍増しても無制限保証ではない。
+各接続先2 commandの並列数・イベント駆動更新・dispatch前fresh照合は維持。
+静止対象の最大定期読取頻度は4分から3分に増える（最大約1.33倍）。
+既存診断evidenceのobservation-latencyは接続先ごとの直近ms/起動後maxMs/count
+のみを保持し、公開snapshotのobservationLatencyで取得できる。Agent lock待ち
+からobserveのtransport queue/native/save完了まで。100ms debounceと後続progress
+は含まない。非永続計測であり判定や操作許可に使わず、診断episodeにも変換しない。

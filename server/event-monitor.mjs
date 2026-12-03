@@ -47,7 +47,14 @@ export class EventMonitor {
   try{
    while(this.dirty.delete(id)&&!this.closed){
     const a=this.d.data.agents.find(a=>a.id===id);if(!a||!a.tabId||a.agentModel?.intent==='stop'&&a.agentModel?.observation?.process==='absent')break;
-    const observation=await this.d.locked(a.id,()=>this.d.observe(a));
+    const started=performance.now();let observation;
+    try{observation=await this.d.locked(a.id,()=>this.d.observe(a));}
+    finally{
+     // Measurement only: includes agent lock, transport queue, native reads and save.
+     // One bounded aggregate per host in the existing diagnostic evidence, never proof.
+     const evidence=this.d.selfCheck?.evidence,key='observation-latency:'+hostKey(a),ms=performance.now()-started,prior=evidence?.values.get(key)?.value;
+     evidence?.record(key,{agentId:a.id,ms,maxMs:Math.max(prior?.maxMs||0,ms),count:(prior?.count||0)+1});
+    }
     if(observation?.changed)await this.d.progress();
     if(observation?.more||observation?.reason==='index-catching-up')this.dirty.add(id);
    }
@@ -73,7 +80,7 @@ export class EventMonitor {
  // Existing SelfCheck tick supplies a low-frequency backstop, no new timer/store.
  refreshExpired(now=Date.now()){
   const due=this.d.data.agents.filter(a=>a.tabId&&a.agentModel?.intent!=='stop'&&this.hosts.get(hostKey(a))?.ready&&!this.running.has(a.id)&&
-   now-(Date.parse(a.lastCheckedAt)||0)>=observationMaxAge-60000).sort((a,b)=>(Date.parse(a.lastCheckedAt)||0)-(Date.parse(b.lastCheckedAt)||0));
+   now-(Date.parse(a.lastCheckedAt)||0)>=observationMaxAge-120000).sort((a,b)=>(Date.parse(a.lastCheckedAt)||0)-(Date.parse(b.lastCheckedAt)||0));
   // Admit all due reads; HostEvents already bounds concurrent commands per host.
   // A per-tick quota delays admission even while transport capacity is idle.
   for(const a of due)this.invalidate(a.id);
