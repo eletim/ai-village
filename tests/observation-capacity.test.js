@@ -25,7 +25,7 @@ async function simulate({legacy=false,count=10,cost=6000,cycles=4,offline=false,
  const result={count,cost,cycles,reads,maxAge,expired,peak,completions,pending:m.running.size};m.close();return result;
 }
 test('10 simultaneous agents: old admission cap repeatedly exceeds TTL; all-due fits unchanged transport budget',async()=>{
- const old=await simulate({legacy:true}),fixed=await simulate({phase:29000});assert(old.maxAge>=360000);assert(old.expired>1);assert.equal(fixed.expired,0);assert(fixed.maxAge<=300000);assert.equal(fixed.peak,2);assert(fixed.reads>=40);console.log(JSON.stringify({old:{maxAge:old.maxAge,expired:old.expired,reads:old.reads},fixed:{maxAge:fixed.maxAge,expired:fixed.expired,reads:fixed.reads}}));
+ const old=await simulate({legacy:true}),fixed=await simulate({phase:29000});assert(old.maxAge>=360000);assert(old.expired>1);assert.equal(fixed.expired,0);assert(fixed.maxAge<=240000);assert.equal(fixed.peak,2);assert(fixed.reads>=40);console.log(JSON.stringify({old:{maxAge:old.maxAge,expired:old.expired,reads:old.reads},fixed:{maxAge:fixed.maxAge,expired:fixed.expired,reads:fixed.reads}}));
 });
 test('19 agents with two-second reads, failures and several renewal cycles do not starve',async()=>{
  const fixed=await simulate({count:19,cost:2000,cycles:5,fail:true});assert.equal(fixed.expired,0);assert.equal(fixed.peak,2);
