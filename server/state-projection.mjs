@@ -6,6 +6,8 @@ import {integrityView} from './request-integrity.mjs';
 import {runView,requestView} from './state/projection.ts';
 import {resultEntries} from './request-lifecycle.mjs';
 export const projectRun=r=>({...r,...runView(r.runModel)});
+// Internal derived view: retains proof references for further readers.
+// Use publicAgentState / humanProjection at the wire boundary, never as operation input.
 export const projectAgent=a=>({...a,...agentControls(a)});
 const deliveryView=(data,q)=>{if(q.integrity||!q.report)return {};const root=rootNode(q),r=data.runs.find(r=>r.id===root.reportRunId);return {delivery:{sourceRunId:q.report.sourceRunId,runId:r?.id,state:r?runView(r.runModel).state:'pending'}};};
 const conversationReturn=(data,q)=>{if(!q.conversationId)return {};const c=data.conversations?.find(c=>c.id===q.conversationId),e=c?.deliveries.findLast(e=>e.humanRequestId===q.id),r=e&&data.runs.find(r=>r.id===e.runId);return {returnDelivery:r?{id:e.id,runId:r.id,kind:e.kind,...runView(r.runModel)}:null};};

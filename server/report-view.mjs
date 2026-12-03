@@ -1,7 +1,8 @@
+import {publicAgentState} from './agent-presentation.mjs';
 import {notificationEntries} from './notification-review.mjs';
 import {currentRunMailbox} from './conversation-request-owner.mjs';
 import {conversationDisplayMode} from './conversation-purpose.mjs';
-import {conversationControl,conversationSummary,conversationTurn,answerJobs,conversationJob} from './conversation-status.mjs';
+import {conversationSummary,conversationTurn,answerJobs,conversationJob} from './conversation-status.mjs';
 import {accepted,runState} from './run-lifecycle.mjs';
 import {projectState} from './state-projection.mjs';
 import {recoveryRequests} from '../src/run-recovery.js';
@@ -14,7 +15,8 @@ export function humanProjection(data){
  const view=structuredClone(data),protectedRequests=new Map((data.requests||[]).filter(q=>q.reportMode===true&&!q.integrity).map(q=>[q.id,q]));
  const protectedRuns=data.runs.filter(r=>protectedRequests.has(r.humanRequestId));
  for(const a of view.agents){
-  if(a.location==='mayor'&&a.projectId){a.conversationControl=conversationControl(data.agents.find(source=>source.id===a.id));a.conversationWork=conversationSummary(data,a);}
+  Object.assign(a,publicAgentState(data.agents.find(source=>source.id===a.id)));
+  if(a.location==='mayor'&&a.projectId)a.conversationWork=conversationSummary(data,a);
   const owned=protectedRuns.filter(r=>r.agentId===a.id);
   const hidden=owned.filter(r=>r.phase==='report'||protectedRequests.get(r.humanRequestId).status==='completed');
   a.nativeTurns=(a.nativeTurns||[]).filter(t=>!hidden.some(r=>{
