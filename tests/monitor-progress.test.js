@@ -39,7 +39,7 @@ test('slow shared progress cannot hold an Agent observation slot or consume a la
 });
 test('detached progress failure is reported while the next observation still runs',async t=>{
  const {EventMonitor}=await import('../server/event-monitor.mjs');let reads=0;
- const m=new EventMonitor({data:{agents:[{id:'a',tabId:'t'}],runs:[]},locked:(_,fn)=>fn(),observe:async()=>({changed:++reads===1}),progress:async()=>{throw Error('isolated progression failure');}});t.after(()=>m.close());
+ const m=new EventMonitor({data:{agents:[{id:'a',tabId:'t',connection:{connectionType:'local'}}],runs:[]},locked:(_,fn)=>fn(),observe:async()=>({changed:++reads===1}),progress:async()=>{throw Error('isolated progression failure');}});t.after(()=>m.close());
  m.dirty.add('a');m.running.add('a');await m.drain('a');await new Promise(setImmediate);assert.equal(m.error,'isolated progression failure');
  m.dirty.add('a');m.running.add('a');await m.drain('a');assert.equal(reads,2);assert.equal(m.running.size,0);
 });
