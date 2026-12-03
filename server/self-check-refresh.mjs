@@ -4,7 +4,7 @@ export class CheckRefresh {
  constructor(owner,{budgetMs=30000}={}){this.owner=owner;this.budgetMs=budgetMs;this.attempts=new Map();this.forced=new Set();this.firstSeen=new Map();this.cursor=0;}
  request(jobs){for(const j of jobs)this.forced.add(j.key);}
  due(j,now){const a=this.attempts.get(j.key);return this.forced.has(j.key)||!a||a.signature!==j.signature||now-a.at>=(a.ok?j.refresh:60000);}
- waiting(key,now){return now-(this.firstSeen.get(key)??now)<300000;}
+ waiting(key,now){return !this.attempts.has(key)&&now-(this.firstSeen.get(key)??now)<300000;}
  run(jobs){
   const s=this.owner;if(s.closed||s.paused)return Promise.resolve();
   for(const j of jobs)if(!this.firstSeen.has(j.key))this.firstSeen.set(j.key,s.clock());

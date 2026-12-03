@@ -96,3 +96,23 @@ test('a pending adoption becomes stale on addition, but an already committed ado
   if(!ended){await f.submit(extra);assert.equal(view().decision.state,'stale');assert.equal(f.service.data.requests.length,1);}
  }
 });
+test('unmanaged additions keep the native receipt but cannot act, own a reply, or trigger replay',async t=>{
+ const {f,s,r}=await setup(t),n=f.runtimes.get(r.agentId);
+ n.cursor++;n.inputs.push({id:'external-human',turnId:r.turnId,offset:n.cursor,text:'管理外の追加'});
+ await s.tick();assert(accepted(r));assert.equal(r.error,'additional-input-in-owned-turn');
+ assert.throws(()=>s.conversations.actor(s.conversations.record(r.conversationId),r.id),/受付/);
+ const count=f.sent.length;await f.complete(r);
+ assert.equal(r.runModel.state.outcome,'unconfirmed');assert.equal(r.runModel.state.reason,'response-ownership-unconfirmed');
+ assert(accepted(r));assert.equal(r.output,undefined);assert.equal(r.finalOutput,undefined);
+ await f.restart();await f.service.tick();assert.equal(f.sent.length,count);assert(accepted(f.service.flow.run(r.id)));
+});
+test('lost transport response plus receipt-save failure remains unsent again after restart',async t=>{
+ const {f,s,r,send}=await setup(t);t.after(()=>f.service.close());f.lose(true);const a=await send('unique uncertain supplement');f.lose(false);
+ const before=structuredClone(s.flow.run(a.id).runModel),write=s.store.write;
+ s.store.write=async()=>{throw Error('isolated receipt save failure');};
+ await assert.rejects(accept(f,a),/isolated receipt save failure/);
+ assert.deepEqual(s.flow.run(a.id).runModel,before);assert.equal(f.sent.filter(x=>x.text.includes(a.id)).length,1);
+ s.store.write=write;await f.restart();await f.service.tick();
+ assert(accepted(f.service.flow.run(a.id)));assert.equal(f.sent.filter(x=>x.text.includes(a.id)).length,1);
+ assert.equal(f.service.flow.run(a.id).turnId,r.turnId);
+});

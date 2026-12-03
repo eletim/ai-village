@@ -21,13 +21,16 @@ export class HostEvents extends EventEmitter {
   child.on('error',disconnected);child.on('close',disconnected);child.stdin.on('error',disconnected);
   child.stderr.on('data',()=>{}); // Remote diagnostics can contain source/credentials; never publish them.
   child.stdout.on('data',chunk=>{
+   if(ended||this.child!==child)return;
    buffer+=chunk.toString();if(buffer.length>24000000)return disconnected();
    let split;while((split=buffer.indexOf('\n'))>=0){
     const line=buffer.slice(0,split);buffer=buffer.slice(split+1);let event;try{event=JSON.parse(line);}catch{return disconnected();}
     if(event.seq!==this.seq+1)return disconnected();this.seq=event.seq;this.lastReceived=Date.now();
     if(event.type==='ready'){
-     if(event.protocol!==1)return disconnected();this.ready=true;this.generation=randomUUID();this.attempt=0;clearTimeout(this.startTimer);this.emit('ready');
+     if(event.protocol!==1)return disconnected();this.ready=true;this.generation=randomUUID();this.observationGeneration=randomUUID();this.attempt=0;clearTimeout(this.startTimer);this.emit('ready');
      this.heartbeat=setInterval(()=>{if(Date.now()-this.lastReceived>90000)return disconnected();this.send({type:'ping'});},30000);this.heartbeat.unref();
+    }else if(event.type==='observer-changed'){
+     this.observationGeneration=randomUUID();this.emit('observer-changed');
     }else if(event.type==='response'){
      const pending=this.pending.get(event.id);if(pending){this.pending.delete(event.id);clearTimeout(pending.timer);event.error?pending.reject(Error(event.error)):pending.resolve(event.output);this.flush();}
     }else if(event.type==='changed')this.emit('changed',event);

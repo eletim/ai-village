@@ -1,3 +1,5 @@
+import {publicAgentState} from './agent-presentation.mjs';
+import {hostKey} from './host-events.mjs';
 import {needsStopIntent} from './agent-stop-check.mjs';
 import {diagnosticInputsIntact} from './self-check-reservation.mjs';
 import {SelfCheck,requireCapability} from './self-check.mjs';
@@ -31,7 +33,7 @@ import {remoteVillageConnection,connectionCommand,checkRemoteConnection} from '.
 import {AgentRules} from './agent-rules.mjs';
 import {migrateCanonicalStore} from './canonical-migration.mjs';
 import {requestStatus,requestNotificationTarget} from './request-lifecycle.mjs';
-import {agentControls,bindAgent,agentChange,runtimeObservation,projectControls} from './agent-lifecycle.mjs';
+import {agentControls,bindAgent,agentChange,assertObservationHost,applyExecutionObservation,currentExecution,steeringOwner,projectControls} from './agent-lifecycle.mjs';
 import {migrateAgentStore} from './agent-migration.mjs';
 import {changeRun,observeRun,tracking,modelOf,runState} from './run-lifecycle.mjs';
 import {migrateRequestStore} from './request-migration.mjs';
@@ -48,7 +50,7 @@ import {RequestFlow} from './requests.mjs';
 import {notificationEntries,reviewRevision,migrateNotificationReviews} from './notification-review.mjs';
 import {agentIdentity,agentPlaceName} from '../src/agent-identity.js';
 import {RuntimeReader} from './runtime-reader.mjs';
-import {inputMatches,resolveInputPosition,correlate,terminalBoundary,outputBetween} from './runtime-events.mjs';
+import {inputMatches,resolveInputPosition,correlate,outputBetween} from './runtime-events.mjs';
 import { run } from './execution.mjs';
 import { captureProcessesScript, stopProcessesScript, verifyAbsentProcessesScript } from './processes.mjs';
 import { createServer } from 'node:net';
@@ -136,7 +138,7 @@ export class DirectAgents {
     // Completion emphasis follows the existing revision-bound read receipt.
     // Semantic notification eligibility is shared with delivery; no runtime-idle gate.
     const live=new Map(this.data.agents.map(a=>[a.id,a]));
-    return {...this.presentationCache,agents:this.presentationCache.agents.map(a=>({...a,answerComplete:a.answerComplete===true&&this.presentationCache.reviews[a.id]?.unreviewed===true,lastCheckedAt:live.get(a.id)?.lastCheckedAt,runtime:live.get(a.id)?.runtime})),notification:this.notifier.status()};
+    return {...this.presentationCache,agents:this.presentationCache.agents.map(a=>({...a,answerComplete:a.answerComplete===true&&this.presentationCache.reviews[a.id]?.unreviewed===true,...publicAgentState(live.get(a.id))})),notification:this.notifier.status()};
   }
   snapshot(){return structuredClone(this.presentation());}
   reviewStates(view=humanProjection(this.data)){
@@ -258,7 +260,7 @@ export class DirectAgents {
     if('displayOrder' in input){if(input.displayOrder!==null&&!Number.isSafeInteger(input.displayOrder))fail('displayOrderは安全な整数またはnullです',400);if(!(patch.projectId===undefined?a.projectId:patch.projectId))fail('Project所属が必要です',400);patch.displayOrder=input.displayOrder;}
     a.creationInput ||= {workshopId:a.workshopId,cwd:a.cwd,name:a.name,provider:a.provider||'codex',location:a.location||'workshop',projectId:a.projectId||null};
     Object.assign(a,patch);await this.save();
-    return structuredClone(a);
+    return structuredClone({...a,...agentControls(a)});
   })));}
   get rules(){let url=this.villageUrl;try{url=new URL(this.notifier.status().officeUrl).origin;}catch{}return new AgentRules(url);}
   connectionRules(a){
@@ -610,7 +612,8 @@ export class DirectAgents {
   });}
   steeringBoundary(r,a,snapshot){
     const t=r.steerTarget,previous=t&&this.flow.run(t.runId);
-    if(!previous||!['codex','claude'].includes(a.provider)||(a.provider==='claude'&&previous.phase==='report')||agentControls(a).lifecycle!=='alive'||agentControls(a).connectionState!=='connected'||agentControls(a).activityState!=='busy'||a.runtime?.cliState!=='busy'||a.runtime?.permissionRequest||a.setupRequired||snapshot.incompleteTail||!snapshot.available)return false;
+    const owner=steeringOwner(a,this.data.runs),proof=currentExecution(a,{snapshot,status:a.runtime});
+    if(!previous||owner!==previous||!proof?.steerable)return false;
     if(!r.conversationId)this.flow.root(r.humanRequestId);
     if(r.conversationId&&(previous.conversationId!==r.conversationId||previous.agentId!==r.agentId||r.conversationSource?.kind!=='human'))return false;
     if(snapshot.sessionId!==t.sessionId||a.runtime.agentSessionId!==t.sessionId||snapshot.turns.at(-1)?.id!==t.turnId)return false;
@@ -635,7 +638,7 @@ export class DirectAgents {
     if(this.agentDeleting(a)&&needsStopIntent(a))agentChange(a,{type:'stop',actor:'human'});
     projectControls(a,this.data.runs);
   }
-  observationKey(a,runs){const {lastCheckedAt,runtime,...durable}=a;return JSON.stringify([durable,runs]);}
+  observationKey(a,runs){const {lastCheckedAt,runtime,executionObservation,...durable}=a;return JSON.stringify([durable,runs]);}
   async observationPmux(a,...args){return this.monitor?(args[0]==='tab'&&args[1]==='status'?this.monitor.status(a):JSON.parse(await this.monitor.execute(a,['purplemux',...args]))):this.pmux(a,...args);}
   observationCommand(a,args){return this.monitor?this.monitor.execute(a,args):this.execute(a,args);}
   async observe(a){
@@ -643,22 +646,24 @@ export class DirectAgents {
     if(this.agentDeleting(a))return this.persist(async()=>{this.releaseStuckRuns(a);this.updateAvailability(a);await this.save();return {available:false,turns:[],inputs:[]};});
     try{
       if(a.initialInput){
+       const host=this.monitor?.hosts.get(hostKey(a)),generation=host?.generation,observationGeneration=host?.observationGeneration;
        const initial=await initialInputObservation(this,a);
        const changed=await this.persist(async()=>{
+        assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)),observationGeneration);
         const before=this.observationKey(a,this.data.runs.filter(r=>r.agentId===a.id));
         applyInitialObservation(a,initial);
         if(a.initialInput){
-         a.runtime=initial.status;
-         agentChange(a,{type:'observe',actor:'program',observation:{connected:true,process:'alive',activity:initial.snapshot.available?'idle':'unknown',canSteer:false}});
+         a.error=null;applyExecutionObservation(a,initial.snapshot,initial.status,{host});
          this.updateAvailability(a);
         }
         const changed=before!==this.observationKey(a,this.data.runs.filter(r=>r.agentId===a.id));
         if(changed)await this.save();return changed;
        });
-       if(a.initialInput)return {...initial.snapshot,changed};
+       if(a.initialInput)return Object.assign(initial.snapshot,{changed});
       }
       const initial=this.data.runs.find(r=>r.agentId===a.id&&r.relayInitial&&active(r)&&!r.turnId);
       if(initial&&!a.sessionName)await bindInitialRelayRuntime(this.conversations.relayService,a,initial);
+      const host=this.monitor?.hosts.get(hostKey(a)),generation=host?.generation,observationGeneration=host?.observationGeneration;
       let s;
       try{s=await this.observationPmux(a,'tab','status','-w',a.workspaceId,a.tabId);}catch(error){
         const {tabs}=await this.observationPmux(a,'tab','list','-w',a.workspaceId);
@@ -670,16 +675,15 @@ export class DirectAgents {
       if(s.alive&&!s.agentSessionId){const capture=await this.observationPmux(a,'tab','capture','-w',a.workspaceId,a.tabId);setupRequired=/Do you trust|trust this|trust the contents/i.test(capture.content||'');}
       const roots={agent:a,runs:this.data.runs.filter(r=>r.agentId===a.id)};
       return await this.persist(async()=>{
+      assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)),observationGeneration);
       const before=this.observationKey(a,roots.runs);
       if(!a.agentModel)bindAgent(a);
       const freshClaude=a.provider==='claude'&&snapshot.unrecorded===true&&s.alive&&ready(s)&&s.lastEvent?.name==='session-start'&&!s.lastUserMessage&&noCurrentRuntimeSends(a,this.data.runs,s,snapshot,createHash('sha256').update(this.startupInstructions(a)).digest('hex'));
-      a.error=null;a.lastCheckedAt=now();a.runtime=s;
+      a.error=null;applyExecutionObservation(a,snapshot,s,{host,freshClaude,setupRequired,previousSession:a.observedSessionId});
       a.modelInfo=sessionModel(snapshot,s);
       a.setupRequired=setupRequired;
       const latest=snapshot.turns.at(-1);
-      const observation=runtimeObservation(s,{...snapshot,terminalBoundary:terminalBoundary(snapshot,s)},{freshClaude,setupRequired:a.setupRequired,previousSession:a.observedSessionId});
-      if(a.agentModel.intent==='stop'&&observation.process==='absent'&&a.processVerification?.remainingOwned!==0)observation.process='unknown';
-      agentChange(a,{type:'observe',actor:'program',observation});
+      const observation=a.agentModel.observation;
       if(a.setupRequired)a.error='作業場所の信頼確認が必要です。PurpleMuxで確認してください。';
       a.currentAction=agentControls(a).activityState==='busy'&&s.currentAction?.toolName?s.currentAction.toolName+': '+(s.currentAction.summary||''):null;
       if(snapshot.available){
@@ -702,6 +706,11 @@ export class DirectAgents {
         }
         const observation=correlate(r,snapshot);
         observeRun(r,observation,snapshot);
+        if(observation.receipt){
+          r.acceptedAt ||= now();Object.assign(r,observation.receipt);
+          // Unowned output must not become a reply or an authorization carrier.
+          delete r.livePreview;delete r.output;delete r.finalOutput;
+        }
         if(observation.turnId&&a.location==='mayor'&&r.conversationId)r.livePreview=observation.livePreview;else if(r.livePreview)delete r.livePreview;
         if(observation.turnId){r.acceptedAt ||= now();r.turnId=observation.turnId;r.sessionId=observation.sessionId;r.inputId ||= observation.inputId;if(typeof observation.output==='string')r.output=observation.output;if(typeof observation.finalOutput==='string')r.finalOutput=observation.finalOutput;}
         if(observation.turnId&&r.steerTarget){
@@ -737,11 +746,12 @@ export class DirectAgents {
           const boundary=latest&&['completed','interrupted','failed'].includes(latest.state)&&(
             (sameStream&&snapshot.inputs.some(i=>i.offset>checkpoint.cursor&&i.turnId===latest.id))||
             (oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId));
-          if(observation.state==='unknown'&&snapshot.available&&((oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId)||observation.reason==='session-changed'||(boundary&&agentControls(a).activityState==='idle'))){changeRun(r,{type:'lost',actor:'program',at:Date.now(),reason:oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId?'session-changed':'turn-ended-without-marker'});r.inputReleasedAt ||= now();}
+          if(observation.state==='unknown'&&observation.receipt&&observation.responseBoundary){changeRun(r,{type:'lost',actor:'program',at:Date.now(),reason:'response-ownership-unconfirmed'});r.inputReleasedAt ||= now();}
+          else if(observation.state==='unknown'&&snapshot.available&&((oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId)||observation.reason==='session-changed'||(boundary&&agentControls(a).activityState==='idle'))){changeRun(r,{type:'lost',actor:'program',at:Date.now(),reason:oldSession&&snapshot.sessionId&&oldSession!==snapshot.sessionId?'session-changed':'turn-ended-without-marker'});r.inputReleasedAt ||= now();}
         }
       }
       for(const row of this.data.runs.filter(r=>r.agentId===a.id))settleSupersededConversation(row,snapshot,this.data.runs);
-      this.releaseStuckRuns(a);this.updateAvailability(a);const changed=before!==this.observationKey(a,roots.runs);if(changed)await this.save();return {...snapshot,changed};
+      this.releaseStuckRuns(a);this.updateAvailability(a);const changed=before!==this.observationKey(a,roots.runs);if(changed)await this.save();return Object.assign(snapshot,{changed});
       },roots);
     }catch(error){
       if(error.persistenceFailure)throw error;
@@ -749,7 +759,7 @@ export class DirectAgents {
       return this.persist(async()=>{
       const before=this.observationKey(a,roots.runs);
       for(const r of this.data.runs.filter(r=>r.agentId===a.id&&active(r)&&!quarantinedRun(this.data,r)))r.error ||= 'runtime-unavailable';
-      a.modelInfo={available:false};agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='接続・状態取得ができません。監視を継続します。';this.releaseStuckRuns(a);this.updateAvailability(a);const changed=before!==this.observationKey(a,roots.runs);if(changed)await this.save();return {available:false,turns:[],inputs:[],changed};
+      a.lastCheckedAt=new Date().toISOString();a.modelInfo={available:false};agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='接続・状態取得ができません。監視を継続します。';this.releaseStuckRuns(a);this.updateAvailability(a);const changed=before!==this.observationKey(a,roots.runs);if(changed)await this.save();return {available:false,turns:[],inputs:[],changed};
       },roots);
     }
   }
@@ -776,7 +786,9 @@ export class DirectAgents {
       }
     })();
     this.progressTask=task;
-    try{await task;}finally{if(this.progressTask===task)this.progressTask=null;}
+    // A failed pass has not consumed the pending work. The normal observer
+    // may retry progression without needing a new mutation or human input.
+    try{await task;}catch(error){this.progressDirty=true;throw error;}finally{if(this.progressTask===task)this.progressTask=null;}
   }
   async tick(){
     const tasks=[];

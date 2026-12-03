@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {agentControls} from './agent-lifecycle.mjs';
 import {applyGraph,validateGraph} from './unified-requests.mjs';
+import {diagnosticAuthority} from './self-check-reservation.mjs';
 import {recordedNodes} from './request-integrity.mjs';
 const fail=m=>{throw Object.assign(Error(m),{status:409});};
 export function secretaryHandoverPlan(d,id,targetId){
@@ -15,7 +16,14 @@ export function secretaryHandoverPlan(d,id,targetId){
  const related=q=>q.originAgentId===id||q.finalAgentId===id||conversationIds.has(q.conversationId)||recordedNodes(q).some(n=>n?.assignee===id)||runs.some(r=>r.humanRequestId===q.id);
  const quarantined=d.data.requests.filter(q=>q.integrity&&related(q)).map(q=>({humanRequestId:q.id,reasons:structuredClone(q.integrity.reasons||[])}));
  const works=d.data.requests.filter(q=>!q.integrity).flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id&&['active','submitted'].includes(w.state.kind)).map(w=>({humanRequestId:q.id,workId:w.id,revision:q.revision,currentRunId:w.currentRunId})));
- const plan={sourceAgentId:id,targetAgentId:targetId,sourceRevision:a.metadataRevision||0,targetRevision:b.metadataRevision||0,conversations:conversations.map(c=>({id:c.id,sequence:c.sequence,deliveries:c.deliveries.map(e=>e.id)})),works,quarantined,queued:runs.filter(r=>r.runModel.state.kind==='queued').map(r=>r.id),runs:runs.map(r=>({id:r.id,state:r.runModel.state,dispatch:r.dispatchAttemptedAt||null,sessionId:r.sessionId||null}))};
+ const tracked=runs.filter(r=>['sent','running'].includes(r.runModel.state.kind)).map(r=>r.id);
+ const unsent=runs.filter(r=>r.runModel.state.kind==='queued'&&!r.dispatchAttemptedAt&&!r.inputId&&!r.sessionId&&!r.runModel.facts.length).map(r=>r.id);
+ const unconfirmed=runs.filter(r=>r.runModel.state.kind==='ended'&&r.runModel.state.outcome==='unconfirmed').map(r=>({runId:r.id,conversationId:r.conversationId,deliveryId:r.conversationSource?.deliveryId||null,reason:r.runModel.state.reason||r.error||null}));
+ const stopped=agentControls(a).state==='terminated'&&a.processVerification?.remainingOwned===0;
+ const diagnostics=d.data.requests.filter(q=>conversationIds.has(q.conversationId)).flatMap(q=>q.requestGraph.nodes.filter(w=>w.metadata?.diagnosticPurpose&&w.state.kind==='active').map(w=>({humanRequestId:q.id,workId:w.id,valid:diagnosticAuthority(d,q,w,w.selfResume?.diagnostics?.binding),reservation:w.selfResume?.current?.status||null})));
+ // Derived explanation only. The exact plan and existing receipt remain authoritative.
+ const recovery={stopped,tracked,unsent,unconfirmed,diagnostics,next:tracked.length?'resolve-tracking':!stopped?'confirm-stop':quarantined.length?'review-quarantined':'review-plan-and-handover',note:'停止後に未送信配送が未確認終端へ変わる場合があります。最新planを再取得し、未配送資料は元IDで確認します。自動再送しません。'};
+ const plan={recovery,sourceAgentId:id,targetAgentId:targetId,sourceRevision:a.metadataRevision||0,targetRevision:b.metadataRevision||0,conversations:conversations.map(c=>({id:c.id,sequence:c.sequence,deliveries:c.deliveries.map(e=>e.id)})),works,quarantined,queued:runs.filter(r=>r.runModel.state.kind==='queued').map(r=>r.id),runs:runs.map(r=>({id:r.id,state:r.runModel.state,dispatch:r.dispatchAttemptedAt||null,sessionId:r.sessionId||null}))};
  return {...plan,planHash:createHash('sha256').update(JSON.stringify(plan)).digest('hex')};
 }
 // Administrative ownership transfer only: no retries, inferred success, or new work is enqueued.

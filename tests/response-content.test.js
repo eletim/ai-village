@@ -15,3 +15,10 @@ test('only explicit human report context uses final-report label and labels esca
  const child=responseHTML({finalOutput:'done'},{finalLabel:'成果提出（<secretary>宛）'});
  assert.match(child,/成果提出（&lt;secretary&gt;宛）/);assert(!child.includes('最終報告'));
 });
+
+test('normal conversation reply leads with answer, past commentary cannot label it as progress',()=>{
+ const r={id:'reply',state:'completed',conversationAnswer:true,displayMode:'reply',output:'確認中\n\n採用しました',finalOutput:'採用しました'};
+ const html=responseHTML(r);assert(html.indexOf('response-final')<html.indexOf('response-progress'));assert.match(html,/回答までの経過/);assert(!html.includes('途中経過'));
+ const progress=responseHTML({...r,displayMode:'progress'});assert(progress.indexOf('response-progress')<progress.indexOf('response-final'));assert.match(progress,/途中経過/);
+ const failed=responseHTML({...r,conversationAnswer:false,state:'failed'});assert(!failed.includes('回答までの経過'));
+});

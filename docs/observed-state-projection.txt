@@ -1,0 +1,78 @@
+村内の観測・操作projection（527ac903）
+base: 19ab0112 / branch: refactor/observed-state-projection
+main統合候補の試験修正、VTuber復旧、削除機能、PurpleMux/CLIは対象外。
+
+意味 | 正本/書込 | 読取/今回削除する別判定
+実体・活動 | observe→applyExecutionObservation→agentModel | agentControls/observedAgent。UIのagentView直呼びと秘書のraw alive併用を置換。
+現在native境界 | executionBoundary→非永続executionObservation | currentExecution。継続の再解釈と診断の独自generation/session/時刻条件を置換。
+補足の物理可否 | executionBoundary.steerable＋現在Agent状態 | steeringOwner。projectControls/steeringBoundaryの二重provider/activity/busy/permission/所有run検査を集約。
+特定入力の受付/終端 | correlate→observeRun→runModel facts | 変更しない。現在idleから過去入力成功を作らない。
+目的・採否・業務許可 | requestGraph / 通常input scope・followup | 変更しない。現在readyから業務許可を作らない。
+
+更新と読取
+通常/初回の観測は既存Agent単位の排他とpersist境界を維持。
+status/nativeの読取開始時のhost/generationを、状態適用直前に共通assertObservationHostで再確認。
+初回shell、通常nativeともapplyExecutionObservationを通す。独自の初回agentModel観測生成を削除。
+executionObservationは既存carrierを維持し、source snapshot/status/host/所有identityへの非列挙参照を付ける。
+別store・複製本文・永続schemaではない。現在一回の読取以外、コピーやJSON再構成をfreshとして使えない。
+公開JSONは非列挙参照を出さない。PartitionStoreのcarrier保存除外、時刻のfingerprint除外は維持。
+同じcarrierをUI/診断/継続/補足が読み、host閉鎖・切断・世代・所有・時刻の不整合で無効化。
+process/activity/terminal/ready/steerableは異なる意味。stale busyは活動idle/継続可能でも診断不一致として残す。
+permissionでは過去terminalを保持してもready/steerableはfalse。partial/more/session競合/後着で受付を許可しない。
+
+通常継続のfresh読取
+conversations continue-purposeにあったinitial/status/nativeの別読取を既存observeへ置換。
+送信前observe、添付後/非同期境界後の再観測、correlate、元許可/後着/目的判断は削除しない。
+初回入力・所有移行の証拠は引き続き別責務。旧履歴の事実を現在の活動へ上書きしない。
+reconcileObservationの明示的な旧誤観測訂正は特定入力/許可の別責務として変更しない。
+
+削減範囲と限界
+新しい状態・台帳・timer・権限・復旧操作なし。関数の入口数ではなく同義条件を削除した。
+runtime rawは原資料/所有照合/既存provider操作に残り、実行状態の解釈は共通更新に限定。
+agentModel内のcanSteer/inputPendingとsteerTargetは既存projection carrierとして残る。
+runModel/requestGraphを統合しない。村全体の全独立判定を撤去したとはしない。
+Agentへの生成文は不変。代表生成文と同じfixtureの通常followupでstatus1/native1を前後確認。
+本番反映は固定確認後。実UI/実モデルの新規→依頼→補足→終了→継続、OFF/cleanupは未実施。
+
+### 外部観測の鮮度（HTTP更新と接続世代）
+
+HostEventsの接続世代とPurpleMux HTTP観測の無効化世代は別。既存の
+`~/.purplemux/port`のclose-write/rename/deleteを、内容の同一性に関係なく
+観測無効化通知として扱う（HTTP起動時は同じportでも書き直す）。これは
+認証や正しい配布物の証明ではなく、再読取を要求する通知である。
+通知時は内部proofを世代不一致にし、EventMonitor.invalidateから通常の
+status/native再読取を行う。読取途中の世代交代は採用しない。旧接続の
+遅延stdoutイベントも採用しない。新しいready正本や永続台帳は持たない。
+
+更新を通知しない実装・通知欠落の場合、共通currentExecutionは観測から
+5分を超えた証拠を使用しない。既存SelfCheckの30秒tickが3分以上経過した
+Agentを古い順にすべて既存invalidateへ渡す。通信の同時実行は既存HostEventsの
+接続先ごと最大2 commandで制限し、tick当たりの対象数では制限しない。
+新timerや高頻度HTTP pollはない。
+読取失敗も最終試行時刻を更新し、失敗した2体だけが後続を妨げない。
+多数Agent/接続不良/診断停止で更新が間に合わなければ不明になる。
+この契約は即時の変更検出を保証しない。送信は表示のcanSendを証拠にせず、
+従来どおりdispatch直前のfresh再観測と所有/受付条件を必要とする。
+
+2026-12-03 容量回帰の訂正: 旧「30秒tick最大2体」は10体が同時に4分へ
+達した場合、最後の開始が6分となり5分TTLと不整合だった。全dueを既存の
+dirty/runningと通信待ちqueueへ渡すことで、この入場待ちを除去した。
+観測コスト自体が残り時間を超える場合やhost断は不明のままとする。
+期限延長・正常偽装・新schedulerは行わない。モデル入力も追加しない。
+
+更新余裕: TTL300秒は維持し、再観測開始を180秒にする。最悪tick位相30秒を
+除く90秒がqueue・lock・複数command・保存の予算となる。10体×6秒の旧近似
+では最大age299秒から239秒へ改善。対象が倍増しても無制限保証ではない。
+各接続先2 commandの並列数・イベント駆動更新・dispatch前fresh照合は維持。
+静止対象の最大定期読取頻度は4分から3分に増える（最大約1.33倍）。
+既存診断evidenceのobservation-latencyは接続先ごとの直近ms/起動後maxMs/count
+のみを保持し、公開snapshotのobservationLatencyで取得できる。Agent lock待ち
+からobserveのtransport queue/native/save完了まで。100ms debounceと後続progress
+は含まない。非永続計測であり判定や操作許可に使わず、診断episodeにも変換しない。
+観測後のprogressは既存progressTask/progressDirtyで集約する。monitorのrunningを
+progress完了まで保持しない。他仕事の遅いdispatchが同Agentの次の無効化を
+妨げないよう非同期に起動し、失敗は既存monitor.errorへ報告する。新queueなし。
+
+進行処理の失敗は既存progressDirtyを保持する。次の通常観測は観測値に変更がなくても、
+progressTaskがなければ未完了の進行処理を再開する。独立retry timerは作らない。
+再開は通常dispatchの受付/送信済み判定を通り、受付不明入力をqueuedへ戻さない。

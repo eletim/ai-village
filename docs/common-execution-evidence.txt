@@ -1,0 +1,37 @@
+現在実行の証拠解釈の共通化（PR193 A/B限定）
+
+runtime-events.executionBoundaryがsnapshot/statusを一度解釈する。
+返値process/activity/terminal/ready/staleBusyは異なる意味を保持する。
+terminalは末尾のnative終端証拠、readyは現在の物理入力可否の根拠。
+permission待ちでも過去終端は消さないが入力は許可しない。
+元runへの帰属correlate、保存終端continuationBasis、業務許可は別責務。
+
+呼出元と削除:
+- direct.observeは共通返値をexecutionObservationへ一回記録しruntimeObservationへ渡す。
+- runtimeObservationはprocess/activityの投影だけ。native状態分岐を削除。
+- continuationBoundaryは共通ready/terminalと元run帰属/保存終端/所有移行証拠を合成。
+  available/more/incomplete/session/permissionの重複検査とterminal再計算を削除。
+- terminalBoundary公開関数は既存読取利用者用のprojectionのみ。独立判定を持たない。
+- executionVerdictは同proofから鮮度/世代/対象を判断。healthy impactを異常断定文にしない。
+
+境界表（tests/common-execution-evidence.test.js）:
+正常/failed/interrupted末尾終端+古busy: terminal=true/activity=idle/ready=true。
+新running turn+idle hook: false/running/false。
+後着input: false/unknown/false。
+終端後permission: true/input-needed/false。
+partial/more/session不一致/native不足: false/unknown/false。
+raw unknown+終端: true/unknown/false（仕事失敗を成功化しない）。
+process absent: false/unknown/false。
+初回空native+idle: false/idle/true。新規launchの既存契約照合は別に維持。
+既存freshClaude未記録特例: false/idle/false（native継続には使わない）。
+freshClaudeでもsession不一致: false/unknown/false。
+通常followupのOFF fixtureはnormal/failed/interrupted終端・元許可/同operationを検証。
+
+非永続観測:
+executionObservationを別の判定機構でなく共通返値のcarrierとして維持。
+既存partition-store保存除外、direct-store fingerprint/observationKey除外を維持。
+atだけの更新でDB書込を増やさず、起動時はfresh観測を要求する。
+独立proofフィールド完全削除は今回行っていない。削減達成と数えない。
+新規状態/台帳/timer/SSH/モデル巡回なし。
+
+C report-only/許可/配送は一切変更しない。上流hook製品/現用Agentも変更しない。
