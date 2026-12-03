@@ -115,3 +115,11 @@ test('individual partial deletion blocks new work and reconciles same operation 
  f.offline('');const restored=new DirectAgents(f.opts);await restored.init({watch:false});
  assert.equal((await restored.deleteAgent('a',x)).status,'deleted');assert.deepEqual(f.closed,['a']);
 });
+test('already ended Agent keeps fresh ownership verification without replaying stop transition',async t=>{
+ const f=await fixture(t);for(const a of f.d.data.agents){a.agentModel={...a.agentModel,intent:null,observation:{connected:true,process:'absent',activity:'unknown',canSteer:false}};a.ownedProcesses=[{pid:123,start:'1'}];a.processVerification={remainingOwned:0};a.terminatedAt=new Date().toISOString();f.present.delete(a.id);}
+ const result=await f.d.deleteProject(f.p.id,f.input());assert.equal(testView(result).status,'deleted');assert(f.calls.some(c=>c[1]==='python3'));assert.equal(f.closed.length,0);
+});
+test('already ended observation cannot bypass fresh ownership verification failure',async t=>{
+ const f=await fixture(t);for(const a of f.d.data.agents){a.agentModel={...a.agentModel,intent:null,observation:{connected:true,process:'absent',activity:'unknown',canSteer:false}};a.ownedProcesses=[{pid:123,start:'1'}];a.processVerification={remainingOwned:0};a.terminatedAt=new Date().toISOString();f.present.delete(a.id);}f.offline('a');
+ const result=await f.d.deleteProject(f.p.id,f.input());assert.equal(testView(result).status,'partial');assert.equal(f.d.agent('a').deletedAt,undefined);
+});

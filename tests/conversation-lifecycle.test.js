@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {fixture} from './inbox-fixture.js';
 import {inputHash} from './model-fixtures.mjs';
-import {runState,accepted,changeRun} from '../server/run-lifecycle.mjs';
+import {runState,accepted,ownsResponse,changeRun} from '../server/run-lifecycle.mjs';
 import {workspaceSnapshot} from '../server/conversation-pages.mjs';
 import {VillageOperations} from '../server/operations.mjs';
 
@@ -36,14 +36,14 @@ test('leading whitespace is canonicalized before transport and fingerprint, incl
  await f.complete(r);assert.equal(runState(r),'completed');assert.equal(f.service.conversations.get(r.conversationId).runs[0].humanAnswer,'Final '+r.id);
  const next=await send(f);await f.submit(next);await f.complete(next);assert.equal(f.sent.length,2);assert.equal(native.inputs.length,2);
 });
-test('CLI get observes early receipt, but competing input, foreign run and historical unconfirmed stay closed',async t=>{
+test('CLI get preserves receipt while competing input denies response and new operations',async t=>{
  const f=await setup(t),r=await send(f);unobserved(f,r);
  const ops=new VillageOperations({dir:f.options.dir},null,{direct:f.service});
  const command=ops.commands.find(c=>c.name==='conversations get');await command.run([r.conversationId,r.id]);assert(accepted(r));await f.complete(r);
  const bad=await send(f);unobserved(f,bad,{competing:true});
- await assert.rejects(command.run([bad.conversationId,bad.id]),/受付照合済み/);assert(!accepted(bad));
+ await command.run([bad.conversationId,bad.id]);assert(accepted(bad));assert(!ownsResponse(bad));await assert.rejects(job(f,bad),/受付照合済み/);
  changeRun(bad,{type:'lost',actor:'program',at:Date.now(),reason:'timeout'});
- const before=JSON.stringify(bad);await assert.rejects(command.run([bad.conversationId,bad.id]),/受付照合済み/);assert.equal(JSON.stringify(bad),before);
+ const before=JSON.stringify(bad);await command.run([bad.conversationId,bad.id]);assert.equal(JSON.stringify(bad),before);assert(accepted(bad));assert(!ownsResponse(bad));await assert.rejects(job(f,bad),/受付照合済み/);
  await assert.rejects(command.run([bad.conversationId,'foreign']),/受付照合済み/);
 });
 test('re-observe after initial contract check catches a competing first turn before any send',async t=>{

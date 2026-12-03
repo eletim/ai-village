@@ -1,0 +1,56 @@
+# 正式結果配送からの限定復旧連絡（設計・未実装）
+
+現状の `Conversations.input` は現在 actor が human でなければ拒否する。`resolveInput` も同条件を要求する。診断登録は正式結果配送から保存元humanを参照できるが、登録専用であり別Project連絡へ転用できない。`Conversations.deliver` は内部の配送で、工房から直接呼ぶ操作ではない。従って operation228b4061 の拒否は現契約どおりで、既存APIだけで今回の復旧連絡を送る経路はない。前回の「通常order --targetで連絡できる」という案を訂正する。
+
+## 最小変更案
+
+通常宛先入力の既存操作/receipt内に、明示された `report-only` 種別を追加する案とする。現行supplement/continue/cancel/acceptの許可条件は変更しない。CLI例は設計表記であり現在実行不可。送信者が仕事の継続・停止・採用を指示する権限をこの種別から取得してはならない。
+
+送信入口で以下を既存データから一体で照合する。
+
+- 現在の登録秘書actorが実行中・native受付済みで、同会話の正式deliveryのrunId/deliveryIdに一致する。過去human actorの借用、子仕事、任意Agent報告からの起動を拒否する。
+- deliveryの元目的が同会話・同秘書から発注されたもの。保存元のhuman run・正確な引用・元目的instruction/requestedBy/purposeIdの許可指紋が一致し、withdraw/整合性保留/許可変更なし。完了資料は新許可ではない。
+- 宛先のProject/会話/元目的/仕事を明示する。対象の意味解釈は登録秘書が保存元humanの原文を引用して行う（文字列キーワードから権限を推測する分類器は作らない）。登録先秘書・Projectの適格性、対象の元人間許可と現行decision/versionも照合する。送り手が任意の受信許可/actionsを指定することは禁止。
+- 後着humanを現在actorがまだ処理していれば送信保留。送信元/受信先に後着・取消・許可変更がある場合は既存の通常判断へ戻す。不明結果は自動再送しない。
+
+受信は既存conversation queueとimportant-changeを利用する。受信側target purposeに対する情報報告で、本文に「基盤の読取結果・新許可/実装指示ではない」と明示する。受信秘書は自分の元人間依頼、現在の後着、成果と残作業を照合し、通常status/followupを判断する。送信側の元許可を受信側仕事の許可へ置換しない。受信側の `purposeBoundary`/continuationScope/現在runtime再観測を省略しない。正常待機/完了/acceptへの偽装なし。
+
+source operation内にorigin purpose/delivery/report ID、保存元humanと許可指紋、target conversation/purpose/work/permission/decisionを保持し、同じoperationは同じreceiptを返す。さらに同一origin report＋target workの再配送は既存operation照合で防ぐ。受信deliveryにはsource receipt参照を保存し、再起動時・queued受付前に同一照合を再実行する。新台帳・scheduler・actor・直接transportは追加しない。新しい報告と旧reportの再送を混同しない。後着で受付前に無効になった場合は理由を残し、実行済外部効果を取消したことにしない。
+
+## 先に必要な否定試験と検証
+
+専用通知OFF保存読取済みfixtureで、正しい現在deliveryから一回だけ情報配送、同operation/同report再試行と再起動で重複なし、target元許可不変、正常待機無通知を確認する。元human/引用/許可指紋/target work/receiptの改変、一般仕事・子仕事・診断本文からの昇格、後着/withdraw/整合性保留、別target、直接continue/cancel/accept指定は拒否する。
+
+受信側は元人間許可の対象仕事に限る通常status/followupが成立し、別仕事への実装転送や送信側の指示による自動実行を拒否することを統合試験する。送信後・受付前の取消も否定試験する。通知OFF gate/send0と実運用の通知を区別する。
+
+この設計を秘書確認後に隔離実装・独立固定レビューへ進める。今回の検査範囲修正へ権限変更を混ぜず、本番未実装。元blokus実依頼の再開成功は引き続き未確認で、目的をfinishしない。
+
+## 受信側の再開許可を増やさない境界
+
+`resolveFollowup` のaccept後humanAfter/質問回答待ち/人間withdrawを維持する。復旧情報はhumanAfterを満たす人間入力ではない。受信側に既に存在する対象の元人間入力・後続指示・元拒否operationを照合できる場合にだけ、通常判断を進められる。情報が届くだけでは継続できない場合もあるため、送信receiptと実followup receiptを別に報告する。人間へ同文再入力を求める回避はしない。対象の既存後続指示が確認できなければ、今回の情報連絡経路で実行権限を足さず、保存済みの未受付依頼と元許可の照合を残件とする。
+
+## 独立設計レビューで必要になった受付制限
+
+既存agent-sourceへreport-onlyを足すだけでは `addressedBinding/inputScopesIntact` のactions要求に合わない。continueをactionsへ足して回避しない。また、無制限のprogram important-changeをtarget purposeへ作るだけでは `secretary-commands.authorization` が対象許可を一般orderへ引き継ぎ得る。本文の注意だけでは権限制限にならないため、その案は採用しない。
+
+既存operation receiptに束縛した復旧報告materialを識別し、現在の秘書command/dispatch許可判定へ狭い読取関数を共用する設計とする。対象は当該target workのstatusと、受信側の既存人間追加指示が照合できた場合の通常followup判断だけ。一般order・別目的・withdraw・accept・再転送をこの入力から行うことは拒否する。送信元の本文/quoteは受信側の実装指示にならない。
+
+followup判断には対象会話に保存された元humanと追加指示human（今回拒否actor cd33cc3cは既存human入力であることを読取確認）、対象decision以降であること、取消/未処理後着なし、同じtarget work/元許可/人間原文指紋、元の受付拒否と未受付入力を照合する。refusal記録だけを許可にせず、既存humanが根拠である。対象humanがなければstatus/情報説明に限定する。元humanの後続内容を新たなsender instructionで置換しない。
+
+この読み取り関数を送信/受信受付/command/queued継続受付で共有し、actorを過去humanに変更せず実際の現在program runをreceiptへ保存する。現在actor＋既存受信側humanの二つを別々に記録する。既存resolveFollowupのhumanAfter確認は受信側に既に保存されたhumanのみで通す。reportを新humanに見せる例外は追加しない。この分岐は情報連絡の権限を一般化するものではなく、結果配送がtarget許可全般へ昇格する穴を防ぐための受付制限である。
+
+設計段階であり、この制限の実装・否定試験・独立レビューが揃うまで本番へ新しい情報配送をしない。target operation指示の意味照合をコードが保証するとは主張しない。登録秘書の意味判断と、保存provenance/対象/操作の機械照合を分ける。
+
+送信元runが正常終端しても受信待ちの報告を失効させない。一方、元目的withdraw/元許可撤回/receipt不整合/明示取消は受付前・queued継続受付で失効させる。新しい正常な会話や実装目的の正常完了だけを恒久取消とは解釈しないが、送信時/継続判断時の未処理後着との競合は別に拒否する。この寿命条件も否定試験の必須項目とする。
+
+## 隔離実装（固定レビュー待ち）
+
+`order --target` の `action:"report-only"` を既存input operationで扱う。
+`quote` は送信元目的の保存authorization.quoteと一致を要求する。
+任意の `recipientHumanRunId` と `recipientQuote` は受信先会話に既に保存された人間原文を参照し、指定なしなら情報説明のみ。
+元拒否operationは調査証拠として保持するが、それをAPIの実行許可にしない。
+現在actorは送信時に受付済みrunningを要求する。送信後の正常終端・通常会話は恒久失効理由にしない。
+同report/target workは別operationでも一配送。同一operationは再起動後も同receiptを返す。正常終了した古いactorによる新operationは通常actor境界で拒否し再配送しない。
+`recoveryProvenance`/`recoveryBinding`を送信、受信dispatch、command、queued supplement/continuationで共用する。許可指紋、原文、target decision、未処理後着、取消を照合する。
+受信側statusの再観測と表示は対象purposeだけ。receiptの受付/返答は送信元の既存addressedInputs projectionへ表示する。本文の注意だけに頼らずraw mutate/decideも制限する。
+検証は専用temporary Projectの正式通知OFF put/read、native fixtureを使用。実モデルや本番の復旧連絡は固定承認後に別途確認する。

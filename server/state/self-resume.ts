@@ -1,5 +1,5 @@
-export type ResumeItem={id:string;at:string;text:string;actorRunId:string;status:'scheduled'|'delivered'|'cancelled'|'consumed'};
-export type SelfResume={version:number;current?:ResumeItem;history:{kind:string;version:number;reservation:ResumeItem;reason?:string;actorRunId?:string}[]};
+export type ResumeItem={id:string;event?:'self-check';at:string;text:string;actorRunId:string;status:'scheduled'|'delivered'|'cancelled'|'consumed'};
+export type SelfResume={version:number;diagnostics?:{binding:unknown;episodes:Record<string,unknown>;deliveries:number[]};current?:ResumeItem;history:{kind:string;version:number;reservation:ResumeItem;reason?:string;actorRunId?:string}[]};
 export type ResumeOwner={selfResume?:SelfResume;inbox?:{id:string;handledBy?:string;retiredBy?:string}[]};
 // The reservation is the only timer state. Inbox delivery is identified by its stable ID.
 export function closeSelfResume(n:ResumeOwner,reason:string,actorRunId?:string){

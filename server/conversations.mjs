@@ -1,5 +1,7 @@
-import {inputScope,addressedScope,resolveInput} from './conversation-input-scope.mjs';
-import {initialInputObservation} from './initial-input.mjs';
+import {ownsResponse} from './run-lifecycle.mjs';
+import {diagnosticReports} from './diagnostic-reports.mjs';
+import {diagnosticRegistration} from './diagnostic-purpose.mjs';
+import {inputScope,addressedScope,resolveInput,resolveInformation,inputContext,informationText} from './conversation-input-scope.mjs';
 import {continuationBoundary} from './purpose-continuation.mjs';
 import {SecretaryRelay} from './secretary-relay.mjs';
 import {recoverMissingDecision,resultSourceEvent,retireDecisionReminder} from './conversation-decision-recovery.mjs';
@@ -35,6 +37,7 @@ function purposeLabel(data,c,q){
 function plainDelivery(data,c,q,kind,material,id){
  const label=purposeLabel(data,c,q),worker=data.agents.find(a=>a.id===rootNode(q).assignee),sender='担当（'+(worker?.name||rootNode(q).assignee)+'）';
  const body=text=>{text=String(text||'');return text.length<=DELIVERY_BODY_LIMIT?text:text.slice(0,DELIVERY_BODY_LIMIT)+'\n\n（長いため途中までです。全文：conversations read '+c.id+' RUN_ID \'{"kind":"delivery","id":"'+id+'"}\'。RUN_ID は末尾のタグの値）';};
+ if(kind==='important-change'&&material.diagnostic)return sender+'から村の異常診断の報告が届きました（'+label+'）。仕事の完了や新しい操作許可ではありません。状況を人間に説明し、診断担当の待機を維持してください。\n\n'+body(material.text);
  if(kind==='result')return sender+'から報告が届きました（'+label+'）。\n\n'+body(material.output);
  if(kind==='question')return sender+'から質問が届きました（'+label+'）。\n\n'+body(material.text);
  if(kind==='extension')return sender+'から期限の延長の提案が届きました（'+label+'）。\n\n'+body(material.text);
@@ -69,16 +72,19 @@ export class Conversations {
   this.relayService.validate();
  }
  pendingForAgent(id){const ids=new Set((this.d.data.conversations||[]).filter(c=>c.agentId===id).map(c=>c.id));return this.d.flow.requests.some(q=>ids.has(q.conversationId)&&(q.integrity||['active','submitted'].includes(rootNode(q).state.kind)||q.purposeId&&!SETTLED_JOB_CODES.includes(conversationJob(this.d.data,q).code)))||this.d.data.runs.some(r=>ids.has(r.conversationId)&&['queued','sent','running'].includes(r.runModel.state.kind));}
- async read(id,actorRunId){
+ async readView(id,actorRunId){
   const c=this.record(id),r=actorRunId&&this.d.data.runs.find(r=>r.id===actorRunId&&r.conversationId===id&&r.agentId===c.agentId);
   // An Agent can call get before the event monitor has observed its first input.
   // Refresh only a dispatched, still-unbound run; never reopen terminal unknowns.
   if(r&&r.runModel.state.kind==='sent'&&!accepted(r))await this.d.locked(c.agentId,()=>this.d.observe(this.d.agent(c.agentId)));
-  const current=this.currentActor(r);const view=this.get(id,current?.id||actorRunId);return actorRunId?conversationContext(view,current?.id||actorRunId):view;
+  const current=this.currentActor(r);return this.get(id,current?.id||actorRunId);
+ }
+ async read(id,actorRunId){
+  const view=await this.readView(id,actorRunId);return actorRunId?conversationContext(view,this.currentActor(this.d.flow.run(actorRunId)).id):view;
  }
  async material(id,actorRunId,selector){
   if(!actorRunId)fail('現在の会話runを指定してください',403);
-  await this.read(id,actorRunId);const current=this.currentActor(this.d.flow.run(actorRunId));return conversationMaterial(this.get(id,current.id),current.id,selector);
+  const view=await this.readView(id,actorRunId),current=this.currentActor(this.d.flow.run(actorRunId));return conversationMaterial(view,current.id,selector);
  }
  get(id,actorRunId){
   const c=this.record(id),all=this.d.data.runs.filter(r=>r.conversationId===id);
@@ -96,7 +102,7 @@ export class Conversations {
   });
   // Replies are projections of the received normal input, not another relay job.
   const addressedInputs=c.operations.filter(o=>o.receipt?.sourceRunId&&runs.some(r=>r.id===o.receipt.sourceRunId)).flatMap(o=>{
-   const r=this.d.flow.run(o.receipt.runId);if(r?.conversationSource?.kind!=='agent'||r.conversationSource.runId!==o.receipt.sourceRunId||r.conversationSource.conversationId!==c.id)return [];
+   const r=this.d.flow.run(o.receipt.runId);if(!r||!(r.conversationSource?.kind==='agent'&&r.conversationSource.runId===o.receipt.sourceRunId&&r.conversationSource.conversationId===c.id||o.recoveryReport&&r.conversationSource?.recoveryReport?.conversationId===c.id&&r.conversationSource.recoveryReport.operationId===o.id))return [];
    return [{...o.receipt,state:runState(r),accepted:accepted(r),answer:accepted(r)&&runState(r)==='completed'?responseText(r).answer:null,meaning:'受信先の入力受付・返答です。対象仕事の達成や追加の操作許可とは別です。'}];
   });
   return structuredClone({addressedInputs,id:c.id,agentId:c.agentId,projectId:c.projectId,createdAt:c.createdAt,sequence:actor?.conversationSequence??c.sequence,relaySent:(c.relaySent||[]).filter(s=>!actor||runs.some(r=>r.id===s.actorRunId)).map(s=>s.receipt),relayInbox:(c.relayInbox||[]).filter(e=>runs.some(r=>r.id===e.runId)),relayReturns:(c.relayReturns||[]).filter(e=>runs.some(r=>r.id===e.runId)),operations:actor?c.operations.filter(o=>runs.some(r=>r.id===JSON.parse(o.payload).input.actorRunId)).map(o=>({id:o.id,receipt:o.receipt})):c.operations,deliveries,purposeDecisions:(c.purposeDecisions||[]).filter(d=>!actor||runs.some(r=>r.id===d.actorRunId)),control:conversationControl(this.d.data.agents.find(a=>a.id===c.agentId)),runs:runs.map(r=>({...actor?{id:r.id,conversationSequence:r.conversationSequence,conversationSource:r.conversationSource,instruction:['human','agent'].includes(r.conversationSource.kind)?r.instruction:undefined,attachments:r.attachments,travelContexts:r.travelContexts,createdAt:r.createdAt}:{...r},lifecycle:conversationTurn(r,this.d.data.agents.find(a=>a.id===r.agentId)),state:runState(r),displayMode:conversationDisplayMode(this.d.data,r),displayVersion:r.conversationDisplay?.version||0,humanAnswer:accepted(r)&&runState(r)==='completed'&&conversationDisplayMode(this.d.data,r)!=='progress'?responseText(r).answer:null,progressText:accepted(r)&&runState(r)==='completed'&&conversationDisplayMode(this.d.data,r)==='progress'?responseText(r).answer:null})),jobs});
@@ -144,6 +150,16 @@ export class Conversations {
    const c=this.record(x.conversationId),payload=JSON.stringify({action:'input',input:x}),old=c.operations.find(o=>o.id===x.operationId);
    if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}
    const actor=this.actor(c,x.actorRunId);
+   inputContext(this.d,actor,{action:'input'});
+   if(x.target?.action==='inform'){
+    const b=resolveInformation(this.d,c,actor,x.target),m=b.material;
+    const duplicate=c.operations.find(o=>o.resolution?.material?.targetWorkId===m.targetWorkId&&(m.deliveryId?o.resolution.material.deliveryId===m.deliveryId:o.resolution.material.sourceRunId===actor.id));
+    if(duplicate)return structuredClone(duplicate.receipt);
+    const instruction=informationText(b.q,x.instruction);
+    const r=this.enqueue(b.c,{requestId:'conversation-input:'+actor.id+':'+b.w.id,source:{kind:'agent',agentId:c.agentId,conversationId:c.id,runId:actor.id,humanRunId:b.human.id},instruction});
+    const receipt={conversationId:b.c.id,runId:r.id,sourceRunId:actor.id,workId:b.w.id,purposeId:purposeId(b.q)};
+    c.operations.push({id:x.operationId,payload,receipt,resolution:{material:m},at:now()});await this.d.save();return structuredClone(receipt);
+   }
    if(actor.conversationSource?.kind!=='human')fail('宛先を指定した人間入力の回で送信してください。自動転送はしません',403);
    const b=x.target?resolveInput(this.d,c,actor,x.target):inputScope(this.d,actor.conversationSource.scope);
    if(b.c.id===c.id||b.c.agentId===c.agentId)fail('別の会話の対象を選択してください');
@@ -170,7 +186,7 @@ export class Conversations {
  actor(c,id){
   if(this.d.flow.run(id)?.relaySuperseded)fail('後継へ失効したrelay actorです',403);
   const r=this.currentActor(this.d.flow.run(id)),a=this.d.writableAgent(this.d.agent(c.agentId));
-  if(a.location!=='mayor'||a.projectId!==c.projectId||!r||r.agentId!==a.id||r.conversationId!==c.id||!accepted(r)||!r.inputId||!r.turnId||!r.sessionId||runState(r)!=='running')fail('受付照合済みの実行中秘書会話runだけが操作できます',403);
+  if(a.location!=='mayor'||a.projectId!==c.projectId||!r||r.agentId!==a.id||r.conversationId!==c.id||!accepted(r)||!ownsResponse(r)||!r.inputId||!r.turnId||!r.sessionId||runState(r)!=='running')fail('受付照合済みの実行中秘書会話runだけが操作できます',403);
   return r;
  }
  authorize(c,r,authorization){
@@ -236,7 +252,7 @@ export class Conversations {
   return this.d.locked('request-graph',()=>this.d.persist(async()=>{
    const c=this.record(x.conversationId),payload=JSON.stringify({action:'decide',input:x}),old=c.operations.find(o=>o.id===x.operationId);
    if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}
-   const actor=this.actor(c,x.actorRunId);if(actor.conversationSource?.kind==='secretary')fail('旧中継入力は履歴閲覧専用です。新しい対象付き入力が必要です',403);x=this.currentPurposeInput(c,actor,x);const b=this.purposeBoundary(c,actor,x);if(actor.conversationSource?.kind==='agent')addressedScope(this.d,actor,x.decision,b.q.rootWorkId);
+   const actor=this.actor(c,x.actorRunId);inputContext(this.d,actor,{action:'decide'});if(actor.conversationSource?.kind==='secretary')fail('旧中継入力は履歴閲覧専用です。新しい対象付き入力が必要です',403);x=this.currentPurposeInput(c,actor,x);const b=this.purposeBoundary(c,actor,x);if(actor.conversationSource?.kind==='agent')addressedScope(this.d,actor,x.decision,b.q.rootWorkId);
    const d=this.recordPurpose(c,actor,x,b,x.decision);
    const receipt={...d,version:b.view.version+1};
    c.operations.push({id:x.operationId,payload,receipt,at:now()});await this.d.save();return structuredClone(receipt);
@@ -249,6 +265,7 @@ export class Conversations {
    const old=c.operations.find(o=>o.id===x.operationId);
    if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}
    const actor=this.actor(c,x.actorRunId);
+   const context=inputContext(this.d,actor,{action,purpose:x.purposeId});
    if(actor.conversationSource?.kind==='secretary')fail('旧中継入力は履歴閲覧専用です。新しい対象付き入力が必要です',403);
    if(x.assigneeAgentId!==undefined&&(action!=='job'||x.continue===true||['continuesRequestId','humanRequestId','purposeId','deliveryId','expectedPurposeVersion','reopenRunId'].some(k=>x[k]!==undefined)))fail('担当指定は新規依頼だけで使えます。継続の担当は既存依頼から照合します',400);
    if(action==='followup'){
@@ -258,11 +275,13 @@ export class Conversations {
     const resolved=resolveFollowup(this,c,actor,x);action=resolved.action;x=resolved.input;
    }
    if(x.continue!==undefined||x.continuesRequestId!==undefined)fail('旧後継作成は廃止しました。同じ目的へのfollowupを使用してください',410);
-   if(actor.conversationSource?.kind==='agent'){
+   if(actor.conversationSource?.kind==='agent'&&!context?.materialOnly){
     if(action==='job')fail('宛先付き入力は新規の仕事を作成できません',403);
     addressedScope(this.d,actor,action==='amend'?'supplement':action==='continue-purpose'?'continue':action==='withdraw'?'cancel':action,rootNode(this.d.flow.root(x.humanRequestId)).id);
    }
    const authorization=this.authorize(c,actor,x.authorization);
+   if(x.diagnostic!==undefined&&(x.diagnostic!==true||action!=='job'))fail('診断登録は秘書の新規依頼だけです',403);
+   const diagnostic=x.diagnostic?diagnosticRegistration(this.d,c,actor,authorization):null;
    text(x.instruction);
    let receipt;
    if(action==='job'){
@@ -278,7 +297,7 @@ export class Conversations {
     const q={id:randomUUID(),commonRequests:true,inputProtocol:1,projectId:c.projectId,conversationId:c.id,requestedBy:{kind:'agent',agentId:c.agentId,actorRunId:actor.id,authorization},reportMode:false,clientRequestId:'conversation:'+c.id+':'+x.operationId,instruction:x.instruction,travelContexts:[],attachments:[],originAgentId:a.id,finalAgentId:a.id,revision:0,createdAt:now(),requestGraph:{version:3,nodes:[],operations:[]}};
     q.purposeId=q.id;
     this.d.data.requests.push(q);
-    const {work:w,run:r}=this.d.flow.createWork(q,{assignee:a.id,createdBy:'agent',metadata:{reporting:initialDeadlines({})},recipient:{kind:'conversation',conversationId:c.id},requester:{kind:'conversation',conversationId:c.id,agentId:c.agentId}},x.instruction,'conversation-job','agent');q.initialRunId=r.id;
+    const {work:w,run:r}=this.d.flow.createWork(q,{assignee:a.id,createdBy:'agent',metadata:{reporting:initialDeadlines({}),...(x.diagnostic?{diagnosticPurpose:{...diagnostic,assignee:a.id}}:{})},recipient:{kind:'conversation',conversationId:c.id},requester:{kind:'conversation',conversationId:c.id,agentId:c.agentId}},x.instruction,'conversation-job','agent');q.initialRunId=r.id;
     w.inbox[0].source={actor:'agent'};
     receipt={humanRequestId:q.id,workId:w.id,runId:r.id,actorRunId:actor.id,assigneeAgentId:a.id,leaderAgentId:a.id,conversationId:c.id,purposeId:q.purposeId};
    }else{
@@ -286,7 +305,7 @@ export class Conversations {
     if(q.conversationId!==c.id)fail('この会話が依頼した仕事ではありません',403);
     if(action==='continue-purpose'){
      const previous=this.d.flow.run(x.previousRunId),a=this.d.writableAgent(this.d.agent(w.assignee));
-     const initial=await initialInputObservation(this.d,a),status=initial?.status||await this.d.pmux(a,'tab','status','-w',a.workspaceId,a.tabId),snapshot=initial?.snapshot||await this.d.runtime(a,status);
+     const snapshot=await this.d.observe(a),status=a.runtime;
      // Re-resolve after asynchronous observation; graph and human permission may
      // have changed even though the API caller supplied no internal version.
      this.actor(c,actor.id);
@@ -338,6 +357,7 @@ export class Conversations {
   const c=this.record(q.conversationId),w=rootNode(q),s=latest(w),before=c.deliveries.length;
   if(w.state.kind==='completed'&&w.state.by==='human'||w.state.kind==='withdrawn'&&w.decisions.at(-1)?.actor==='human')this.deliver(c,q,'human-closure:'+q.id,'important-change',{state:w.state,text:'人間が仕事の状態を変更しました。成果採用や外部効果の完了を推定せず、既存記録を確認してください。'});
   for(const e of w.metadata.reporting?.reports||[])if(['question','extension'].includes(e.kind))this.deliver(c,q,'report:'+e.id,e.kind,e);
+  for(const e of diagnosticReports(this.d,q,w))this.deliver(c,q,'report:'+e.id,'important-change',e);
   const current=this.d.flow.run(w.currentRunId);
   if(current&&['failed','interrupted','terminated'].includes(runState(current))&&w.state.kind==='active')this.deliver(c,q,'attention:'+current.id,'attention',{runId:current.id,outcome:runState(current),reason:current.error||current.runModel.state.reason||'確認が必要です',text:'仕事は正常に完了していません。受付不明の操作を自動再送せず状況を確認してください。'});
   if(w.state.kind==='submitted'&&s){

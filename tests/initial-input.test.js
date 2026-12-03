@@ -85,6 +85,7 @@ test('create resolves initial shell from actual CLI list DTO, never from workspa
  };
  const a=await d.create({requestId:randomUUID(),workshopId:w.id,cwd:w.workplaces[0],name:'real DTO',provider:'codex',location:'workshop'});
  assert.equal(creates,1);assert.equal(a.error,undefined);assert.equal(a.tabId,'tab-shell');assert.deepEqual(a.initialInput,{shellTabId:'tab-shell',sessionName:'pt-live-shell'});
+ await d.observe(a);assert(Number.isFinite(Date.parse(a.lastCheckedAt)));assert.equal(a.executionObservation.at,Date.parse(a.lastCheckedAt));assert.equal(a.executionObservation.activity,'idle');assert.equal(a.executionObservation.terminal,false);
  const {initialInputObservation}=await import('../server/initial-input.mjs');
  d.pmux=async()=>({tabs:[{tabId:'tab-shell',sessionName:'pt-live-shell'},{tabId:'model',agentProviderId:'codex'}]});
  assert.equal((await initialInputObservation(d,a)).snapshot.initialInputReady,false);

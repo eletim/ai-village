@@ -1,0 +1,5 @@
+現在観測と公開DTO
+agent-lifecycle currentExecutionは内部Agentと同じ読取のsource/status/host/identityを照合する。操作前のfresh観測は省略できない。
+agent-presentation publicAgentStateは内部AgentからcontrolsとconversationControlを同時に導出してからcloneする、表示専用の境界。戻り値は現在操作の証拠でない。
+state-projection projectAgentは内部の中間projectionで参照を保つ。humanProjectionとDirectAgents.presentationはpublicAgentStateを使用する。公開後のclone/JSON/reconstructionを操作へ戻さない。
+下部UI撤去によりself-checkのhuman notices集計は廃止。checks/診断investigations/正式会話の質問・資料・常設予約は維持する。
