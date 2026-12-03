@@ -29,3 +29,17 @@ test('complete monitor latency includes Agent lock wait and cannot become health
  const view=s.selfCheck.snapshot();assert.equal(view.observationLatency.local.value.count,1);view.observationLatency.local.value.ms=-1;assert(metric.value.ms>=30);
  await s.selfCheck.collect();assert(!s.selfCheck.checks.some(c=>c.id.startsWith('observation-latency')));
 });
+test('slow shared progress cannot hold an Agent observation slot or consume a later invalidation',async t=>{
+ const {EventMonitor}=await import('../server/event-monitor.mjs');let reads=0,progressCalls=0,release;
+ const blocked=new Promise(r=>release=r);const a={id:'a',tabId:'t',connection:{connectionType:'local'}};
+ const d={data:{agents:[a],runs:[]},locked:(_,fn)=>fn(),observe:async()=>{reads++;return {changed:true};},progress:()=>{progressCalls++;return blocked;}};
+ const m=new EventMonitor(d);t.after(()=>{release();m.close();});
+ m.invalidate('a');await new Promise(r=>setTimeout(r,120));assert.equal(reads,1);
+ m.invalidate('a');await new Promise(r=>setTimeout(r,120));assert.equal(reads,2);assert.equal(progressCalls,2);assert.equal(m.running.size,0);
+});
+test('detached progress failure is reported while the next observation still runs',async t=>{
+ const {EventMonitor}=await import('../server/event-monitor.mjs');let reads=0;
+ const m=new EventMonitor({data:{agents:[{id:'a',tabId:'t'}],runs:[]},locked:(_,fn)=>fn(),observe:async()=>({changed:++reads===1}),progress:async()=>{throw Error('isolated progression failure');}});t.after(()=>m.close());
+ m.dirty.add('a');m.running.add('a');await m.drain('a');await new Promise(setImmediate);assert.equal(m.error,'isolated progression failure');
+ m.dirty.add('a');m.running.add('a');await m.drain('a');assert.equal(reads,2);assert.equal(m.running.size,0);
+});

@@ -55,7 +55,9 @@ export class EventMonitor {
      const evidence=this.d.selfCheck?.evidence,key='observation-latency:'+hostKey(a),ms=performance.now()-started,prior=evidence?.values.get(key)?.value;
      evidence?.record(key,{agentId:a.id,ms,maxMs:Math.max(prior?.maxMs||0,ms),count:(prior?.count||0)+1});
     }
-    if(observation?.changed)await this.d.progress();
+    // progress() already coalesces its own work. Slow dispatch must not hold
+    // this observation slot and suppress fresh reads of the same Agent.
+    if(observation?.changed)void this.d.progress().catch(error=>{this.error=error.message;});
     if(observation?.more||observation?.reason==='index-catching-up')this.dirty.add(id);
    }
   }catch(error){this.error=error.message;}finally{this.running.delete(id);}
