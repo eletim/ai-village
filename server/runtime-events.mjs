@@ -26,6 +26,13 @@ export function resolveInputPosition(inputs,id,turnId){
  const found=inputs.filter(i=>turnId===undefined||i.turnId===turnId).flatMap(i=>positions(i).filter(p=>p.id===id).map(p=>({...i,...p})));
  return found.length===1?found[0]:undefined;
 }
+// Receipt proves one input was delivered, not that later output belongs to it.
+function receiptOnly(run,snapshot,input,reason){
+ const turn=snapshot.turns.find(t=>t.id===input.turnId);
+ if(!turn)return {state:'unknown',reason:'turn-not-observed'};
+ return {state:'unknown',reason,receipt:{sessionId:snapshot.sessionId,turnId:input.turnId,inputId:input.id},
+  responseBoundary:['completed','failed','interrupted'].includes(turn.state)&&Number.isFinite(turn.completionOffset)&&turn.completionOffset>input.offset};
+}
 // Associate a captured input event to a native turn, never to assistant prose.
 export function correlate(run,snapshot){
  if(!snapshot.available||snapshot.incompleteTail||snapshot.more)return {state:'unknown',reason:'runtime-unavailable'};
@@ -37,7 +44,8 @@ export function correlate(run,snapshot){
  if(run.turnId){
   if(run.inputCorrelation&&(!run.inputId||snapshot.inputs.filter(i=>matchesRunInput(run,i)).length!==1))return {state:'unknown',reason:'owned-input-ambiguous-or-missing'};
   if(run.inputId&&!snapshot.inputs.some(i=>byId(i,run.inputId)&&i.turnId===run.turnId&&matchesRunInput(run,i)))return {state:'unknown',reason:'owned-input-mismatch'};
-  if(run.inputId&&snapshot.inputs.some(i=>i.turnId===run.turnId&&!byId(i,run.inputId)&&!run.priorInputs?.some(p=>inputMatches(i,p))))return {state:'unknown',reason:'additional-input-in-owned-turn'};
+  if(run.inputId&&snapshot.inputs.some(i=>i.turnId===run.turnId&&!byId(i,run.inputId)&&!run.priorInputs?.some(p=>inputMatches(i,p))))return receiptOnly(run,snapshot,resolveInputPosition(snapshot.inputs,run.inputId,run.turnId),'additional-input-in-owned-turn');
+  if(run.runModel?.facts.some(f=>f.type==='input-conflict'))return receiptOnly(run,snapshot,resolveInputPosition(snapshot.inputs,run.inputId,run.turnId),'additional-input-in-owned-turn');
   const turn=snapshot.turns.find(t=>t.id===run.turnId);
   return turn?ownedTurn(run,turn,resolveInputPosition(snapshot.inputs,run.inputId,run.turnId),snapshot):{state:'unknown',reason:'turn-missing'};
  }
@@ -49,7 +57,7 @@ export function correlate(run,snapshot){
  const candidates=inputs.filter(i=>matchesRunInput(run,i));
  const turnIds=[...new Set(candidates.map(i=>i.turnId))];
  // Unbound competing input, including duplicate identical text, stays unknown.
- if(turnIds.length!==1||inputs.some(i=>i.turnId!==turnIds[0]||!matchesRunInput(run,i))||candidates.length!==1)return {state:'unknown',reason:inputs.length?'competing-or-unmatched-input':'input-not-observed'};
+ if(turnIds.length!==1||candidates.length!==1)return {state:'unknown',reason:inputs.length?'competing-or-unmatched-input':'input-not-observed'};
  if(run.steerTarget&&candidates.some(i=>i.explicitTurn!==true))return {state:'unknown',reason:'steering-turn-attribution-missing'};
  if(run.steerTarget){
   if(snapshot.sessionId!==run.steerTarget.sessionId)return {state:'unknown',reason:'steering-target-changed'};
@@ -60,16 +68,31 @@ export function correlate(run,snapshot){
    if(!nextClaude)return {state:'unknown',reason:'steering-target-changed'};
   }
  }
+ if(inputs.some(i=>i.turnId!==turnIds[0]||!matchesRunInput(run,i)))return receiptOnly(run,snapshot,candidates[0],'competing-or-unmatched-input');
  const turn=snapshot.turns.find(t=>t.id===turnIds[0]);
  if(!turn)return {state:'unknown',reason:'turn-not-observed'};
  return {...ownedTurn(run,turn,candidates[0],snapshot),inputId:candidates[0].id};
 }
 
-// A terminal boundary only releases stale busy when no newer native input exists.
-export function terminalBoundary(snapshot,status){
- if(!snapshot.available||snapshot.incompleteTail||!status.alive||!status.agentSessionId||snapshot.sessionId!==status.agentSessionId)return false;
- const t=snapshot.turns.at(-1);
- return !!t&&['completed','failed','interrupted'].includes(t.state)&&Number.isFinite(t.completionOffset)&&
-  snapshot.inputs.every(i=>Number.isFinite(i.offset)&&i.offset<=t.completionOffset)&&
-  !snapshot.turns.some(other=>other!==t&&(other.state==='running'||other.offset>t.completionOffset));
+// Interpret current transport/native evidence once. Closure, activity and input
+// readiness have different meanings; none grants authority or completes a work.
+export function executionBoundary(snapshot,status,{freshClaude=false,setupRequired=false,previousSession=null}={}){
+ const available=!!snapshot?.available&&!snapshot.incompleteTail&&!snapshot.more&&!!status?.alive&&snapshot.sessionId===status.agentSessionId;
+ const latest=snapshot?.turns?.at(-1),inputs=snapshot?.inputs||[],turns=snapshot?.turns||[];
+ const pending=!!status?.permissionRequest||setupRequired||['needs-input','waiting-for-input','waiting-for-permission'].includes(status?.cliState);
+ const newerInput=!!latest&&Number.isFinite(latest.completionOffset)&&inputs.some(i=>!Number.isFinite(i.offset)||i.offset>latest.completionOffset);
+ const running=turns.some(t=>t.state==='running');
+ const terminal=available&&!!status.agentSessionId&&!!latest&&['completed','failed','interrupted'].includes(latest.state)&&Number.isFinite(latest.completionOffset)&&!newerInput&&!running&&
+  !turns.some(t=>t!==latest&&t.offset>latest.completionOffset);
+ const process=status?.alive&&pending?'alive':!status?.alive||status.cliState==='inactive'?'absent':!status.cliState||status.cliState==='unknown'?'unknown':'alive';
+ const sessionConflict=!!(snapshot?.sessionId&&status?.agentSessionId&&snapshot.sessionId!==status.agentSessionId);
+ const missing=sessionConflict||(!available&&!freshClaude)||!!snapshot?.incompleteTail||!!snapshot?.more||!!(previousSession&&!snapshot?.sessionId)||newerInput;
+ const activity=pending?'input-needed':process!=='alive'||missing?'unknown':running?'running':terminal||['idle','ready-for-review'].includes(status.cliState)?'idle':status.cliState==='busy'?'running':'unknown';
+ const staleBusy=terminal&&!pending&&status.cliState==='busy';
+ const ready=available&&process==='alive'&&!pending&&!running&&!newerInput&&(['idle','ready-for-review'].includes(status.cliState)||staleBusy);
+ const steerable=available&&process==='alive'&&activity==='running'&&status.cliState==='busy'&&!pending;
+ const observationReason=sessionConflict?'session-mismatch':snapshot?.incompleteTail?'native-incomplete-tail':snapshot?.more?'native-page-incomplete':!snapshot?.available?(snapshot?.reason||'native-unavailable'):!status?.agentSessionId?'session-unavailable':pending?'permission-required':null;
+ return {available,terminal,ready,steerable,staleBusy,process,activity,observationReason,reason:staleBusy?'stale-busy-after-native-terminal':!available?'native-boundary-unconfirmed':pending?'permission-required':'native-observed'};
 }
+// Read-only compatibility for existing callers; no independent interpretation.
+export const terminalBoundary=(snapshot,status)=>executionBoundary(snapshot,status).terminal;

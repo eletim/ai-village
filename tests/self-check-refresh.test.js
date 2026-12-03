@@ -35,8 +35,8 @@ test('ready/config changed during pending refresh discards old evidence and is r
  const pending=f.check.refresh.run(f.check.refreshJobs());f.host.generation='g2';f.check.connectionReady();release(JSON.stringify({initialCodexLaunch:{ownedInput:0,client:1}}));await pending;assert.equal(f.check.capabilities.has('local'),false);
  f.host.executeRead=original;for(let i=0;i<3;i++)await f.cycle();assert.equal(f.check.capabilities.get('local').generation,'g2');assert.equal(f.check.checks.find(c=>c.id==='capability:initialCodexLaunch').state,'healthy');
  let pathRelease;f.a.villageConnection={url:'http://old.invalid',cliPath:'/old'};const old=f.check.refreshJobs().find(j=>j.key.startsWith('config:'));f.host.executeRead=args=>args[0]==='env'?new Promise(r=>{pathRelease=r;}):original(args);
- const p=f.check.refresh.run([old]);f.a.villageConnection={url:'http://new.invalid',cliPath:'/new'};f.check.connectionReady();pathRelease(JSON.stringify({ok:true,clientConnectionVersion:1,result:{revision:'rules'}}));await p;assert.notEqual(f.check.evidence.values.get('access:a')?.value?.reference,f.check.connectionReference(f.a));
- f.host.executeRead=original;for(let i=0;i<3;i++)await f.cycle();assert.equal(f.check.evidence.values.get('access:a').value.reference,f.check.connectionReference(f.a));
+ const p=f.check.refresh.run([old]);f.a.villageConnection={url:'http://new.invalid',cliPath:'/new'};f.check.connectionReady();pathRelease(JSON.stringify({ok:true,clientConnectionVersion:1,result:{revision:'rules'}}));await p;assert.notEqual(f.check.evidence.values.get('access:config:local:'+f.check.connectionReference(f.a))?.value?.reference,f.check.connectionReference(f.a));
+ f.host.executeRead=original;for(let i=0;i<3;i++)await f.cycle();assert.equal(f.check.evidence.values.get('access:config:local:'+f.check.connectionReference(f.a)).value.reference,f.check.connectionReference(f.a));
 });
 test('missing current ID with old active tracking is unconfirmed; unused initial shell is not applicable',()=>{
  const a={id:'a',lastCheckedAt:new Date().toISOString(),runtime:{},agentModel:{observation:{connected:true,process:'alive'}}};assert.equal(runtimeIdentity(a,[],Date.now()).state,'not-applicable');assert.equal(runtimeIdentity(a,['old'],Date.now()).state,'unconfirmed');
@@ -53,4 +53,28 @@ test('cold restart identity stays visible and unclaimed until first observation 
  f.advance(90001);await f.check.collect();assert(Object.keys(reconcileEpisodes({},[row()],f.now())).length===1);
  f.a.lastCheckedAt=new Date(f.now()).toISOString();f.a.runtime={agentSessionId:'current'};await f.check.collect();assert.equal(row().state,'healthy');
  delete f.a.runtime;await f.check.collect();assert.equal(row().state,'unconfirmed');assert.notEqual(row().refreshPending,true);
+});
+
+test('new member inherits only same generation/config proof at its original time, with no new probe',async t=>{
+ const f=fixture(t);await f.cycle();await f.cycle();f.advance(10000);
+ const first=f.check.checks.find(c=>c.id==='paths');const count=f.calls.length;
+ f.d.data.agents.push({...structuredClone(f.a),id:'new',name:'new'});await f.check.collect();
+ const row=()=>f.check.checks.find(c=>c.id==='paths'&&c.subject==='new');
+ assert.equal(row().state,'healthy');assert.equal(row().observedAt,first.observedAt);assert.equal(f.calls.length,count);
+ f.host.generation='g2';await f.check.collect();assert.equal(row().state,'unconfirmed');assert.notEqual(row().refreshPending,true);
+ f.host.generation='g1';f.advance(300001);await f.check.collect();assert.equal(row().state,'unconfirmed');assert.notEqual(row().refreshPending,true);
+});
+test('a completed failed probe is visible immediately, not hidden by initial waiting',async t=>{
+ const f=fixture(t);f.break(true);await f.cycle();await f.cycle();
+ const access=f.check.checks.find(c=>c.id==='access');assert.equal(access.state,'unconfirmed');assert.equal(access.refreshPending,false);assert(reconcileEpisodes({},[access],f.now()).local);
+});
+test('new owned shell waits only while the existing first observation is queued, never masks failure or old generation',async t=>{
+ const f=fixture(t);f.advance(1000000);const a=f.a;delete a.lastCheckedAt;delete a.runtime;delete a.observedSessionId;
+ a.createdAt=new Date(f.now()).toISOString();a.initialInput={shellTabId:a.tabId,sessionName:'shell'};
+ Object.assign(f.d.monitor,{agents:new Map([[a.id,'identity']]),dirty:new Set([a.id]),running:new Set()});
+ const row=()=>f.check.checks.find(c=>c.id==='runtime');await f.check.collect();assert.equal(row().state,'unconfirmed');assert.equal(row().refreshPending,true);
+ a.error='probe failed';await f.check.collect();assert.notEqual(row().refreshPending,true);delete a.error;
+ f.d.monitor.dirty.clear();await f.check.collect();assert.notEqual(row().refreshPending,true);
+ f.d.monitor.running.add(a.id);a.executionObservation={generation:'old',at:f.now()-1};await f.check.collect();assert.notEqual(row().refreshPending,true);delete a.executionObservation;
+ f.advance(90001);await f.check.collect();assert.notEqual(row().refreshPending,true);
 });

@@ -1,0 +1,30 @@
+実利用で見つかった4課題の共通境界（2026-12-01）
+
+観測
+初回shellの所有照合成功も通常observeと同じ非永続lastCheckedAt/executionObservationへ時刻とhost世代を記録する。native終端は生成しない。取得中の世代変更は採用しない。
+同host/connectionReference/providerのconfig probeは一つの証拠を保持し、現在memberへ投影する。member追加を新しい成功時刻にしない。provider/config/世代/鮮度不一致は未知、実取得失敗は初回待ちへ戻さない。
+起動済serviceに追加した未観測owned shellは既存monitorの登録・dirty/runningに従ってrefreshPendingを投影する。createdAtから既存90秒上限、error/既観測/古いproof/切断は除外。新timer、猶予延長、仕事状態変更なし。
+
+回答
+保存された採用判定、conversationDisplayMode、通知は既にreplyで整合していた。混乱の原因はresponseHTMLが最終回答より前にcommentaryを「途中経過」と表示する構成だった。
+共通conversationAnswer/replyの回答を先頭にし、保持するcommentaryを「回答までの経過」とする。進捗、質問、失敗、採否、既読/濃緑の意味は変更しない。正常run終端を目的達成へ変換しない。
+
+診断snapshot（GETでprobeしない）
+GET /api/direct/self-check?keys=["runtime:対象ID"] （URL encode）
+village self-check status '{"keys":["runtime:対象ID"]}'
+ページはoffset/limit（最大256）、初回snapshotAtを次のatへ指定。更新競合は409、全件を読めたとしない。
+missingKeysは現snapshotに存在しない項目であり正常ではない。totalChecks/ matchedChecks/ omittedChecks/ nextOffset/ issueCountを区別。UIは範囲と省略を表示し次ページも保存読取だけで取得する。診断配送のchecksを直接指定できる。
+
+会話資料と待ち時間
+Conversations.readViewで未受付時の既存observe/actor境界照合を維持し一つのviewを生成。material内の二重getと未使用context生成を削除。
+同じreadへ1〜16個の{kind,id}配列を指定可能。重複selector拒否、全体128KiB上限を超えると413で個別全文readへ案内する。部分成功/暗黙省略なし。境界外資料は拒否。
+目的資料の元objective/authorization、異なる後続instruction/authorization、全decision理由と質問は保持。UI用の重複name/本文断片/二重purposeを除き、現目的decisionはid/stateと同response decisions参照。業務executionのcode/work/run/deliveryと目的lifecycleのcode/理由/質問を分離する。
+既存保存viewの同一selector比較でpurpose資料10576→8169bytes（22.8%減）。単一materialのgetは2→1。一括readにより必要資料を別tool往復に分ける必要を減らす。原文の意味判断や許可照合は省略しない。
+実例192秒のうちCLI TTFT180763msはtool0、唯一のfollowup約653ms。モデル待ちのqueue/通信/推論内訳は未確定。資料削減だけで181秒解消としない。provider/model/timeout/再送挙動は変更しない。
+
+反映前検証と反映後の区別
+隔離境界試験/独立否定probe/ブラウザfixtureは実運用モデルではない。
+固定レビュー後の本番反映時に最新稼働/active/整合backupと履歴識別を照合する。専用最少Project/Agent、Project通知OFFをPUT/readしてから実UIで短い依頼を複数回順に入力。初回観測、最終回答/既読、診断対象read、受付/tool/終端/配送の時刻を取得する。単発の速さを恒常改善としない。所有資源だけ正式cleanup、履歴/証拠保持。
+
+簡素さと生成文
+同じ意味の判定と重複資料を減らし、実際に渡す起動文・入力・目的資料・診断文で短さと分かりやすさを確認する。文字数、UTF8 bytes、実tokenは分け、資料削減で取得往復が増えていないか実利用で確かめる。

@@ -1,0 +1,40 @@
+対象work付き秘書間情報の共通入力境界
+
+対象は現在humanまたは正式結果配送を処理中の登録秘書。既存order --targetの
+{action:inform,projectId,workId,quote}を使い、保存humanの連絡指示から対象を解釈する。
+一般Agent、任意会話、受信情報の自動再転送には拡張しない。
+quoteの一致は原文同一性であり意味の許可の自動証明ではない。登録秘書の対象解釈と
+機械的な元入力・現在actor・元目的・指定先の照合を分ける。
+
+情報は既存conversation input/operation receipt/agent queueへ載せる。
+resolution.materialは送信根拠と対象参照であり、actions/recipientHuman/targetDecisionを持たない。
+recipientHuman送信引数は受け付けない。受信業務の許可を送信側へ複製しない。
+inputContextは既存宛先業務入力・対象資料・旧receiptを一つの読取境界で解釈する。
+情報の本文は元operation payloadから再構成して一致確認し、元目的のinstruction/requestedBy/
+purposeId、元human原文とAgent識別を送信/dispatch/queuedで再照合する。
+新しい台帳、永続状態、権限scope、schedulerは追加しない。
+
+受信側の通常resolveFollowupは自身の保存human/decision/後着・取消を読む。
+情報はhumanAfterではなく、送信側humanを代入しない。accept/question後のhuman不足は
+failed/activeへの早期returnより前で共通requireFollowupHumanが拒否する。
+情報配送待ちに受信業務がaccept/withdrawされても情報を破棄しない。通常followupは
+最新の受信側判断で拒否され得る。送信連絡の取消・未処理後着・宛先変更は別の境界。
+raw job/amend/withdraw/decide/input転送は共通入力境界で拒否。通常followupだけが
+受信側の許可で既存amend/continueへ解決される。queued時も送信根拠と業務根拠を再確認。
+
+旧report-only新規writerとrecoveryTarget/recoveryCommandを撤去。
+recovery-reportは保存済みreceipt/配送本文/recipientHuman/decisionの旧制限を読むだけ。
+旧検証の唯一の呼出元はinputContext。旧queued・受付済みfollowupを新規配送として再送せず、
+取消や後着に関する既存制限は維持する。新しい操作で旧writerを利用できない。
+テスト用legacy-information-fixtureは旧保存形式の生成資料であり製品writerではない。
+
+14箇所のrecovery専用呼出を撤去し、旧reader呼出は共通境界内1箇所へ。
+共通inputContextの呼出自体は10箇所（表示3、raw入口3、followup1、dispatch/queued3）に残る。
+安全のため再照合する時点は減らさず、同じ許可の計算を集約する。guardを全部消したとはしない。
+通常order/followupの数は不変、旧report-only新規生成1→0、対象情報inform1を既存inputで解釈。
+名前変更だけの削減ではなく、recipientHuman引数/受信decision固定/専用enqueue分岐と
+各CLI操作のrecovery専用guardを同時に除去した。旧receiptへの厳しい互換検証は残す。
+
+隔離検証はnative fixture。正式Project設定OFFと保存値を確認し、説明返答は実Notifier gateで
+送信0、followup付き返答は通常のwork-dispatch-only抑止を別に確認。
+本番モデルの成功再演や通知試送はしない。本番反映は固定レビュー後。
