@@ -23,7 +23,7 @@ async function pipeline(t,{count=10,commandMs=2000,phase=29000,delay=false,fail=
    else p.resolve(JSON.stringify(type==='watch-process'?{paneAlive:true,agentAlive:true}:args[0]==='purplemux'?{alive:true,cliState:'idle',agentSessionId:'session-'+a.id}:f.runtimes.get(a.id)));
    host.flush();}});
  };
- const m=new EventMonitor(s);s.monitor=m;m.hosts.set('local',host);s.progress=async()=>{};
+ const m=new EventMonitor(s);s.monitor=m;m.hosts.set('local',host);
  m.invalidate=id=>{if(m.closed)return;m.dirty.add(id);if(m.running.has(id))return;m.running.add(id);void m.drain(id);};
  const save=s.save.bind(s);s.save=async(...args)=>{saves++;await sleep(3000);return save(...args);};
  // Existing Agent lock contention is independent of the two-command transport.

@@ -69,3 +69,6 @@ dirty/runningと通信待ちqueueへ渡すことで、この入場待ちを除�
 のみを保持し、公開snapshotのobservationLatencyで取得できる。Agent lock待ち
 からobserveのtransport queue/native/save完了まで。100ms debounceと後続progress
 は含まない。非永続計測であり判定や操作許可に使わず、診断episodeにも変換しない。
+観測後のprogressは既存progressTask/progressDirtyで集約する。monitorのrunningを
+progress完了まで保持しない。他仕事の遅いdispatchが同Agentの次の無効化を
+妨げないよう非同期に起動し、失敗は既存monitor.errorへ報告する。新queueなし。
