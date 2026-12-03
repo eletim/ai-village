@@ -15,11 +15,12 @@ export function runtimeObservation({process,activity}){
 // The existing transient carrier binds one interpretation to its actual read.
 // Source references are non-enumerable: no payload/history copy or durable schema.
 const identity=a=>JSON.stringify([a.workspaceId,a.tabId,a.sessionName]);
-export function assertObservationHost(host,generation,current){
- if(host&&(current!==host||host.generation!==generation||host.closed||!host.ready))throw Error('Observation generation changed');
+export const observationMaxAge=300000;
+export function assertObservationHost(host,generation,current,observationGeneration=host?.observationGeneration){
+ if(host&&(current!==host||host.generation!==generation||host.observationGeneration!==observationGeneration||host.closed||!host.ready))throw Error('Observation generation changed');
 }
 export function applyExecutionObservation(a,snapshot,status,{host,...options}={}){
- const proof={...executionBoundary(snapshot,status,options),at:Date.now(),sessionId:status.agentSessionId,generation:host?.generation};
+ const proof={...executionBoundary(snapshot,status,options),at:Date.now(),sessionId:status.agentSessionId,generation:host?.generation,observationGeneration:host?.observationGeneration};
  Object.defineProperties(proof,{source:{value:snapshot},status:{value:status},host:{value:host},identity:{value:identity(a)}});
  a.lastCheckedAt=new Date(proof.at).toISOString();a.runtime=status;a.executionObservation=proof;
  const observation=runtimeObservation(proof);
@@ -27,11 +28,11 @@ export function applyExecutionObservation(a,snapshot,status,{host,...options}={}
  agentChange(a,{type:'observe',actor:'program',observation});
  return proof;
 }
-export function currentExecution(a,{host=a.executionObservation?.host,snapshot,status}={}){
+export function currentExecution(a,{host=a.executionObservation?.host,snapshot,status,now=Date.now()}={}){
  const p=a.executionObservation;
- if(!p||p.at!==Date.parse(a.lastCheckedAt)||!a.agentModel?.observation?.connected||p.sessionId!==a.runtime?.agentSessionId)return null;
+ if(!p||now-p.at>observationMaxAge||now<p.at||p.at!==Date.parse(a.lastCheckedAt)||!a.agentModel?.observation?.connected||p.sessionId!==a.runtime?.agentSessionId)return null;
  if(!p.source||p.status!==a.runtime||p.identity!==identity(a))return null;
- if(host&&(host.closed||!host.ready||host.generation!==p.generation||p.host&&p.host!==host))return null;
+ if(host&&(host.closed||!host.ready||host.generation!==p.generation||host.observationGeneration!==p.observationGeneration||p.host&&p.host!==host))return null;
  if(snapshot!==undefined&&(snapshot!==p.source||status!==p.status))return null;
  return p;
 }

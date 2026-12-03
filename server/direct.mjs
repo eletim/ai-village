@@ -646,10 +646,10 @@ export class DirectAgents {
     if(this.agentDeleting(a))return this.persist(async()=>{this.releaseStuckRuns(a);this.updateAvailability(a);await this.save();return {available:false,turns:[],inputs:[]};});
     try{
       if(a.initialInput){
-       const host=this.monitor?.hosts.get(hostKey(a)),generation=host?.generation;
+       const host=this.monitor?.hosts.get(hostKey(a)),generation=host?.generation,observationGeneration=host?.observationGeneration;
        const initial=await initialInputObservation(this,a);
        const changed=await this.persist(async()=>{
-        assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)));
+        assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)),observationGeneration);
         const before=this.observationKey(a,this.data.runs.filter(r=>r.agentId===a.id));
         applyInitialObservation(a,initial);
         if(a.initialInput){
@@ -663,7 +663,7 @@ export class DirectAgents {
       }
       const initial=this.data.runs.find(r=>r.agentId===a.id&&r.relayInitial&&active(r)&&!r.turnId);
       if(initial&&!a.sessionName)await bindInitialRelayRuntime(this.conversations.relayService,a,initial);
-      const host=this.monitor?.hosts.get(hostKey(a)),generation=host?.generation;
+      const host=this.monitor?.hosts.get(hostKey(a)),generation=host?.generation,observationGeneration=host?.observationGeneration;
       let s;
       try{s=await this.observationPmux(a,'tab','status','-w',a.workspaceId,a.tabId);}catch(error){
         const {tabs}=await this.observationPmux(a,'tab','list','-w',a.workspaceId);
@@ -675,7 +675,7 @@ export class DirectAgents {
       if(s.alive&&!s.agentSessionId){const capture=await this.observationPmux(a,'tab','capture','-w',a.workspaceId,a.tabId);setupRequired=/Do you trust|trust this|trust the contents/i.test(capture.content||'');}
       const roots={agent:a,runs:this.data.runs.filter(r=>r.agentId===a.id)};
       return await this.persist(async()=>{
-      assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)));
+      assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)),observationGeneration);
       const before=this.observationKey(a,roots.runs);
       if(!a.agentModel)bindAgent(a);
       const freshClaude=a.provider==='claude'&&snapshot.unrecorded===true&&s.alive&&ready(s)&&s.lastEvent?.name==='session-start'&&!s.lastUserMessage&&noCurrentRuntimeSends(a,this.data.runs,s,snapshot,createHash('sha256').update(this.startupInstructions(a)).digest('hex'));
@@ -759,7 +759,7 @@ export class DirectAgents {
       return this.persist(async()=>{
       const before=this.observationKey(a,roots.runs);
       for(const r of this.data.runs.filter(r=>r.agentId===a.id&&active(r)&&!quarantinedRun(this.data,r)))r.error ||= 'runtime-unavailable';
-      a.modelInfo={available:false};agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='接続・状態取得ができません。監視を継続します。';this.releaseStuckRuns(a);this.updateAvailability(a);const changed=before!==this.observationKey(a,roots.runs);if(changed)await this.save();return {available:false,turns:[],inputs:[],changed};
+      a.lastCheckedAt=new Date().toISOString();a.modelInfo={available:false};agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='接続・状態取得ができません。監視を継続します。';this.releaseStuckRuns(a);this.updateAvailability(a);const changed=before!==this.observationKey(a,roots.runs);if(changed)await this.save();return {available:false,turns:[],inputs:[],changed};
       },roots);
     }
   }
