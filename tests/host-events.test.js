@@ -77,14 +77,14 @@ test('HTTP port rewrite invalidates observation generation without reconnecting 
  assert.equal(host.generation,connection);assert.notEqual(host.observationGeneration,observer);
  const removed=once(host,'observer-changed');await rm(port);await removed;assert.equal(host.ready,true);
 });
-test('stationary agents reobserve on HTTP change; bounded expiry backstop uses existing tick',async t=>{
+test('stationary agents reobserve on HTTP change; expiry backstop admits all due reads',async t=>{
  class Host extends EventEmitter{start(){this.ready=true;this.emit('ready');}close(){}}
  const host=new Host(),agents=Array.from({length:3},(_,i)=>({id:String(i),tabId:'t'+i,connection:{connectionType:'local'},lastCheckedAt:new Date(1000+i).toISOString()}));let reads=[];
  const d={data:{agents,runs:[]},locked:(_,fn)=>fn(),observe:async a=>{reads.push(a.id);return {};},progress:async()=>{}};
  const m=new EventMonitor(d,{hostFactory:()=>host});t.after(()=>m.close());m.start();await new Promise(r=>setTimeout(r,120));reads=[];
  host.emit('observer-changed');await new Promise(r=>setTimeout(r,120));assert.deepEqual(reads.sort(),['0','1','2']);reads=[];
  m.refreshExpired(100000);await new Promise(r=>setTimeout(r,120));assert.equal(reads.length,0);
- m.refreshExpired(300000);await new Promise(r=>setTimeout(r,120));assert.deepEqual(reads,['0','1']);
+ m.refreshExpired(300000);await new Promise(r=>setTimeout(r,120));assert.deepEqual(reads,['0','1','2']);
  host.ready=false;reads=[];m.refreshExpired(600000);await new Promise(r=>setTimeout(r,120));assert.equal(reads.length,0);
 });
 test('late data from disconnected child cannot change new observation generation',async t=>{
