@@ -109,7 +109,7 @@ export class SelfCheck {
  connection(a){return a.villageConnection||{url:this.d.villageUrl,cliPath:resolve('scripts/village.mjs')};}
  connectionReference(a){return createHash('sha256').update(JSON.stringify([this.connection(a),a.provider])).digest('hex');}
  async capability(a,feature){const subject=hostKey(a);let value;try{value=await this.d.pmux(a,'tab','capabilities');}catch{}const obs={subject,at:this.clock(),value,generation:this.d.monitor?.hosts.get(subject)?.generation};this.capabilities.set(subject,obs);return requireCapability(obs,feature,this.clock());}
- tick(){if(this.closed||this.paused)return Promise.resolve();if(this.pending)return this.pending;this.pending=this.collect().then(()=>{void this.refresh.run(this.refreshJobs());}).catch(error=>{this.error='検査を完了できません。管理担当が保存・接続状態を確認してください。';this.internalError=error;}).finally(()=>{this.pending=null;});return this.pending;}
+ tick(){if(this.closed||this.paused)return Promise.resolve();if(this.pending)return this.pending;this.d.monitor?.refreshExpired?.(this.clock());this.pending=this.collect().then(()=>{void this.refresh.run(this.refreshJobs());}).catch(error=>{this.error='検査を完了できません。管理担当が保存・接続状態を確認してください。';this.internalError=error;}).finally(()=>{this.pending=null;});return this.pending;}
  initialWaiting(a,now){
   if(!a||a.error||Number.isFinite(Date.parse(a.lastCheckedAt))||a.executionObservation||a.agentModel?.observation?.process==='absent')return false;
   if(now-this.startedAt<90000)return true;

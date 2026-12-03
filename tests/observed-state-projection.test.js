@@ -14,7 +14,7 @@ const fixture=()=>{
 const run={runModel:{phase:'work',state:{kind:'ended',outcome:'failed',reason:'dispatch-blocked'},facts:[{type:'dispatch-blocked',at:1,reason:'rejected'}]}};
 // A failed dispatch with no transport fact has a before-dispatch continuation basis.
 for(const [name,alter] of [
- ['offline',f=>f.host.ready=false],['closed connection',f=>f.host.closed=true],['generation',f=>f.host.generation++],
+ ['offline',f=>f.host.ready=false],['closed connection',f=>f.host.closed=true],['generation',f=>f.host.generation++],['HTTP observer generation',f=>f.host.observationGeneration='new'],
  ['workspace',f=>f.a.workspaceId='other'],['tab',f=>f.a.tabId='other'],['session owner',f=>f.a.sessionName='other'],
  ['observed time',f=>f.a.lastCheckedAt=new Date(1).toISOString()],
  ['new status',f=>f.a.runtime={...f.status,agentSessionId:'new'}],
@@ -84,4 +84,33 @@ test('public Agent read detaches capability references and refreshes conversatio
  wire.runtime.agentSessionId='changed';wire.executionObservation.ready=false;assert.equal(currentExecution(f.a).ready,true);assert.equal(f.a.runtime.agentSessionId,'s');
  assert.equal(currentExecution(JSON.parse(JSON.stringify(wire))),null);
  f.host.closed=true;const offline=publicAgentState(f.a);assert.equal(offline.conversationControl.code,'unknown');assert.equal(offline.canSend,false);
+});
+
+test('undetected observer change expires in common reader and fresh read restores normal control',()=>{
+ const f=fixture(),at=f.a.executionObservation.at;
+ assert.equal(currentExecution(f.a,{now:at+300000})?.ready,true);
+ assert.equal(currentExecution(f.a,{now:at+300001}),null);
+ f.a.executionObservation.at=Date.now()-300001;f.a.lastCheckedAt=new Date(f.a.executionObservation.at).toISOString();
+ assert.equal(agentControls(f.a).canSend,false);
+ applyExecutionObservation(f.a,f.snapshot,f.status,{host:f.host});assert.equal(agentControls(f.a).canSend,true);
+});
+test('HTTP observer generation changes during native read reject old evidence and preserve receipts',async t=>{
+ const {f,human}=await purposeFixture(t),d=f.service,a=d.agent(human.agentId),host={ready:true,generation:1,observationGeneration:1},runtime=d.runtime.bind(d),pmux=d.pmux.bind(d);
+ d.monitor={hosts:new Map([['local',host]]),update(){},close(){},execute:(a,args)=>d.execute(a,args)};d.observationPmux=(a,...args)=>pmux(a,...args);
+ d.runtime=async(a,s)=>{const result=await runtime(a,s);host.observationGeneration++;return result;};
+ const before=JSON.stringify(human.runModel);const result=await d.observe(a);
+ assert.equal(result.available,false);assert.equal(agentControls(a).canSend,false);assert.equal(JSON.stringify(human.runModel),before);d.monitor=null;
+});
+test('dispatch reobserves even an unexpired ready view and never sends after observer failure',async t=>{
+ const {fixture:inbox}=await import('./inbox-fixture.js'),{randomUUID}=await import('node:crypto');
+ const f=await inbox(t),d=f.service,a=f.agents[0],project=await d.putProject({requestId:randomUUID(),name:'Fresh gate'});a.projectId=project.id;await d.observe(a);assert.equal(agentControls(a).canSend,true);
+ f.offline(true);
+ await d.send(a.id,{mode:'conversation',requestId:randomUUID(),instruction:'isolated fresh gate'});
+ assert.equal(f.sent.length,0);assert.equal(agentControls(a).canSend,false);
+});
+test('HTTP invalidation followed by session-null observation keeps legacy CLI unknown and normal peer ready',()=>{
+ const legacy=fixture(),normal=fixture();legacy.host.observationGeneration='updated';assert.equal(agentControls(legacy.a).canSend,false);
+ applyExecutionObservation(legacy.a,{available:false,reason:'agent-session-id-unavailable',inputs:[],turns:[]},{alive:true,agentSessionId:null,cliState:'idle'},{host:legacy.host});
+ assert.equal(agentControls(legacy.a).canSend,false);assert.equal(agentControls(legacy.a).activityState,'unknown');
+ assert.equal(agentControls(normal.a).canSend,true);assert.equal(currentExecution(normal.a).sessionId,'s');
 });

@@ -33,3 +33,21 @@ agentModel内のcanSteer/inputPendingとsteerTargetは既存projection carrier�
 runModel/requestGraphを統合しない。村全体の全独立判定を撤去したとはしない。
 Agentへの生成文は不変。代表生成文と同じfixtureの通常followupでstatus1/native1を前後確認。
 本番反映は固定確認後。実UI/実モデルの新規→依頼→補足→終了→継続、OFF/cleanupは未実施。
+
+### 外部観測の鮮度（HTTP更新と接続世代）
+
+HostEventsの接続世代とPurpleMux HTTP観測の無効化世代は別。既存の
+`~/.purplemux/port`のclose-write/rename/deleteを、内容の同一性に関係なく
+観測無効化通知として扱う（HTTP起動時は同じportでも書き直す）。これは
+認証や正しい配布物の証明ではなく、再読取を要求する通知である。
+通知時は内部proofを世代不一致にし、EventMonitor.invalidateから通常の
+status/native再読取を行う。読取途中の世代交代は採用しない。旧接続の
+遅延stdoutイベントも採用しない。新しいready正本や永続台帳は持たない。
+
+更新を通知しない実装・通知欠落の場合、共通currentExecutionは観測から
+5分を超えた証拠を使用しない。既存SelfCheckの30秒tickが4分以上経過した
+Agentを古い順に最大2体ずつ再観測する。新timerや高頻度HTTP pollはない。
+読取失敗も最終試行時刻を更新し、失敗した2体だけが後続を妨げない。
+多数Agent/接続不良/診断停止で更新が間に合わなければ不明になる。
+この契約は即時の変更検出を保証しない。送信は表示のcanSendを証拠にせず、
+従来どおりdispatch直前のfresh再観測と所有/受付条件を必要とする。

@@ -215,6 +215,7 @@ while True:
         offset = 0
         changed = set()
         resync = False
+        observer_changed = False
         while offset < len(data):
             wd, flags, cookie, size = struct.unpack_from('iIII', data, offset)
             name = os.fsdecode(data[offset+16:offset+16+size].split(b'\0')[0])
@@ -237,8 +238,12 @@ while True:
                     elif path in root.parents:
                         add(path, False)
                         add(root)
+            if path == home / '.purplemux/port' and flags & (0x8 | 0x80 | 0x200):
+                observer_changed = True
             relevant = any(path == root or root in path.parents for root in roots)
             if relevant and (path.suffix == '.jsonl' or path.name == 'layout.json' and flags & (0x8 | 0x80 | 0x200) and layout_changed(path) or flags & (0x400 | 0x800)):
                 changed.add(str(path))
+        if observer_changed:
+            emit({'type': 'observer-changed'})
         if changed or resync:
             emit({'type': 'changed', 'paths': sorted(changed), 'all': resync})
