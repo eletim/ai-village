@@ -8,3 +8,5 @@ manifestは配布artifactの説明であり業務状態ではない。server/scr
 staticだけの正規更新はserver hashを維持する必要がある。serverを変更した場合はHTTPサービスの通常更新が必要。
 manifest不在/不正/取得不能は未確認。未知を現物から正常化しない。配備側はHTTP実応答とdistの照合も行う。
 rollbackは以前の互換code/dist/manifestへ戻す。進行後の業務DBを古いbackupで上書きしない。
+
+生成CLIは指定したcommit/treeと作業checkoutのHEAD/treeが一致し、tracked/untracked変更がないことをhash取得の前後に検査する。出力はcheckout外またはignoredな配布管理場所へ置く。これは承認そのものの署名やbuild再現性の証明ではない。distは固定checkoutからbuildしてから生成する。

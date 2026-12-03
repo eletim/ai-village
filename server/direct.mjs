@@ -1,3 +1,4 @@
+import {publicAgentState} from './agent-presentation.mjs';
 import {hostKey} from './host-events.mjs';
 import {needsStopIntent} from './agent-stop-check.mjs';
 import {diagnosticInputsIntact} from './self-check-reservation.mjs';
@@ -137,7 +138,7 @@ export class DirectAgents {
     // Completion emphasis follows the existing revision-bound read receipt.
     // Semantic notification eligibility is shared with delivery; no runtime-idle gate.
     const live=new Map(this.data.agents.map(a=>[a.id,a]));
-    return {...this.presentationCache,agents:this.presentationCache.agents.map(a=>({...a,answerComplete:a.answerComplete===true&&this.presentationCache.reviews[a.id]?.unreviewed===true,...agentControls(live.get(a.id)),lastCheckedAt:live.get(a.id)?.lastCheckedAt,runtime:live.get(a.id)?.runtime,executionObservation:live.get(a.id)?.executionObservation})),notification:this.notifier.status()};
+    return {...this.presentationCache,agents:this.presentationCache.agents.map(a=>({...a,answerComplete:a.answerComplete===true&&this.presentationCache.reviews[a.id]?.unreviewed===true,...publicAgentState(live.get(a.id))})),notification:this.notifier.status()};
   }
   snapshot(){return structuredClone(this.presentation());}
   reviewStates(view=humanProjection(this.data)){

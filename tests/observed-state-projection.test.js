@@ -76,3 +76,12 @@ for(const [name,invalidate] of [['current',()=>{}],['offline',f=>f.host.ready=fa
  assert.equal(source.code,name==='current'?'ready':'unknown');assert.deepEqual(view.conversationControl,source);
  assert.equal(view.canSend,name==='current');assert.equal(currentExecution(view),null);
 });
+
+test('public Agent read detaches capability references and refreshes conversation controls with the same evidence',async()=>{
+ const {publicAgentState}=await import('../server/agent-presentation.mjs'),f=fixture();Object.assign(f.a,{location:'mayor',projectId:'p',inputEnvelope:{mode:'startup-v2'}});
+ const wire={...structuredClone(f.a),...publicAgentState(f.a)};
+ assert.equal(wire.conversationControl.code,'ready');assert.equal(wire.canSend,true);assert.equal(currentExecution(wire),null);
+ wire.runtime.agentSessionId='changed';wire.executionObservation.ready=false;assert.equal(currentExecution(f.a).ready,true);assert.equal(f.a.runtime.agentSessionId,'s');
+ assert.equal(currentExecution(JSON.parse(JSON.stringify(wire))),null);
+ f.host.closed=true;const offline=publicAgentState(f.a);assert.equal(offline.conversationControl.code,'unknown');assert.equal(offline.canSend,false);
+});
