@@ -287,7 +287,7 @@ export class DirectAgents {
       catch(error){connectionAccess={runtime:a.villageConnection||null,error:error.message};}
       connectionAccess.note='設定変更は既存セッションへ反映されません。既存契約は保持し、必要な新セッションへの移行は別途承認してください。';
     }
-    return {agentId:id,...(connectionAccess?{connectionAccess}:{}),envelope:structuredClone(a.inputEnvelope||{mode:'migration-required'}),requiredContract:startupContract(a),newSessionContract:installContract(a),
+    return {agentId:id,...(connectionAccess?{connectionAccess}:{}),envelope:structuredClone(a.inputEnvelope||{mode:'migration-required'}),requiredContract:a.inputEnvelope?.contract===3?3:2,newSessionContract:installContract(a),
       requiresFreshSession:a.inputEnvelope?.mode!=='startup-v2',tracking:tracking.map(r=>({runId:r.id,state:modelOf(r).state.kind,requestId:r.humanRequestId})),
       initialInput:a.initialInput?{state:'awaiting-first-input',repair:{operation:'agents prepare-runtime',agentId:id,revision:a.metadataRevision||0},note:'未起動を照合できる場合だけ契約を再配置します。起動不明には適用しません。'}:null,
       legacyRetirement:a.runtimeMigrations?.at(-1)?.legacyRetirement||null,
@@ -371,8 +371,8 @@ export class DirectAgents {
       }
     }));
   }
-  // Preserve the exact installed contract; new worker sessions use version 4.
-  startupInstructions(a){const rules=this.connectionRules(a);return a?.inputEnvelope?.contract===4?rules.startup4():a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();}
+  // The fixed contract text an Agent was (or is to be) started with: version 3 or 2.
+  startupInstructions(a){const rules=this.connectionRules(a);return a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();}
   async installInstructions(a){
     if(a.tabId){
      const observed=await initialInputObservation(this,a);
@@ -380,9 +380,9 @@ export class DirectAgents {
     }
     let envelope={mode:'migration-required',reason:'startup-receipt-invalid'};
     try{
-      const contract=installContract(a),rules=this.connectionRules(a),body=contract===4?rules.startup4():contract===3?rules.startup3():rules.startup();
+      const contract=installContract(a),rules=this.connectionRules(a),body=contract===3?rules.startup3():rules.startup();
       const receipt=JSON.parse(await this.execute(a,['python3','-c',installInstructionsScript,a.workspaceId,a.provider,...(a.tabId?['repair-unused']:[]),body]));
-      if(receipt.installed===true&&receipt.hash===createHash('sha256').update(body).digest('hex'))envelope={mode:'startup-v2',hash:receipt.hash,installedAt:now(),...(contract!==2?{contract}:{})};
+      if(receipt.installed===true&&receipt.hash===createHash('sha256').update(body).digest('hex'))envelope={mode:'startup-v2',hash:receipt.hash,installedAt:now(),...(contract===3?{contract:3}:{})};
     }catch{envelope={mode:'migration-required',reason:'startup-instructions-unavailable'};}
     await this.persist(async()=>{a.inputEnvelope=envelope;await this.save();});
   }
@@ -568,9 +568,6 @@ export class DirectAgents {
     // Contract 3 secretary turn (4.1, 4.4): only the tag; the Project policy is mentioned once when
     // the secretary has not seen its current version.
     const plain=startupContract(a)===3&&!!r.conversationId;
-    const ordinary=this.flow.ordinaryWorker(r,a),workerProjectId=a.projectId;
-    const workerGuide=ordinary&&a.projectId?await this.projectGuides.get(a.projectId):null;
-    if(ordinary&&a.projectId&&!workerGuide?.available)throw Error('工房へのProject方針を取得できません');
     const guide=plain&&a.projectId?await this.projectGuides.get(a.projectId,'secretary').catch(()=>null):null;
     if(r.purposeContinuation){
       confirmed=await this.observe(a);
@@ -595,10 +592,7 @@ export class DirectAgents {
       // fingerprint; never relax matching or reinterpret already-dispatched runs.
       const policy=guide?.available&&a.secretaryGuideSeen!==a.projectId+':'+guide.hash?'Projectの方針が更新されました（projects guide '+a.projectId+' secretary で読めます）。\n\n':'';
       if(policy)a.secretaryGuideSeen=a.projectId+':'+guide.hash;
-      // Pin the input/response contract in the dispatch transaction, never infer it for old runs.
-      if(ordinary!==this.flow.ordinaryWorker(r,a)||ordinary&&workerProjectId!==a.projectId)throw Error('工房の担当関係が照会中に変更されました');
-      if(ordinary)r.responseMode='ordinary-worker';
-      const body=ordinary?this.flow.workerPrompt(r,workerGuide):(startupContract(a)===4?this.connectionRules(a).startup()+'\n':'')+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
+      const body=policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
       const text=a.provider==='codex'?body.trim():body;
       if(r.steerTarget){const previous=this.flow.run(r.steerTarget.runId);if(r.conversationId)changeRun(previous,{type:'supersede',actor:'human',successorId:r.id});else changeRun(previous,{type:'close-tracking',actor:'human',reason:'steering-successor-dispatched'});}
       changeRun(r,{type:'dispatch',actor:'program',at:Date.now(),sessionId:confirmed.sessionId||null,agentIdle:true});

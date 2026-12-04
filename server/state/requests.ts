@@ -31,7 +31,6 @@ export function waitingForConversation(n:Node,r:Run|undefined):boolean{
  const wait=n.conversationWait;
  return n.recipient?.kind==='conversation'&&!n.parentId&&!!wait&&!n.inbox?.some(i=>i.id===wait.answerInputId&&!!i.handledBy)&&!(normal(r)&&n.declarations.some(d=>d.runId===r?.id&&!d.invalidated));
 }
-export const ordinaryReply=(r:Run|undefined)=>r?.responseMode==='ordinary-worker'&&r.phase==='work'&&r.state.kind==='ended'&&r.facts.some(f=>f.type==='input')&&r.facts.some(f=>f.type==='terminal')&&!r.supersededBy;
 export function ready(g:Graph,n:Node,runs:Evidence):boolean{
  const r=current(n,runs);
  return !waitingForConversation(n,r)&&n.selfResume?.current?.status!=='scheduled'&&!(n.inbox||[]).some(i=>!i.handledBy&&!i.retiredBy)&&normal(r)&&(r?.phase==='report'||!dependencies(g,n).length||n.declarations.some(d=>d.runId===r?.id&&!d.invalidated))&&resolved(g,n);
@@ -71,13 +70,6 @@ export function reconcileGraph(source:Graph,runs:Evidence):Graph{
  // Declarations are audit facts. Only the declaring run's observed normal end can commit them.
  for(const n of g.nodes)for(const i of n.inbox||[]){if(!i.result||i.handledBy||i.retiredBy)continue;const c=node(g,i.result.requestId);if(c&&(c.replacementId||latest(c)?.id!==i.result.resultId))i.retiredBy=c.replacementId||c.currentRunId||undefined;}
  let committed=false;
- // Delivery acknowledgement is not achievement or acceptance. Consume only inputs
- // actually assigned to this correlated, terminated worker attempt, never later arrivals.
- for(const n of g.nodes)if(n.parentId&&!dependencies(g,n).length)for(const r of owned(n,runs)){
-  if(!ordinaryReply(r)||n.invalidatedRuns.includes(r.id))continue;
-  for(const i of n.inbox||[])if(!i.handledBy&&!i.retiredBy&&i.attempts.includes(r.id)&&!i.result){i.handledBy=r.id;committed=true;}
- }
-
  for(const n of g.nodes)for(const claim of n.inputClaims||[]){
   const r=owned(n,runs).find(r=>r.id===claim.runId);
   if(!normal(r)||!correlated(r)||r?.supersededBy||n.invalidatedRuns.includes(claim.runId))continue;
@@ -118,7 +110,7 @@ export function reconcileGraph(source:Graph,runs:Evidence):Graph{
    const review=n.state.review.filter(x=>!['needs-decision','dependencies-unresolved','progress-stalled','child-needs-review'].includes(x)&&!(retryResolved&&x==='run-needs-review:'+r.retryOf));
    if(dependencies(g,n).some(c=>!c.replacementId&&c.state.kind==='active'&&c.state.review.length))review.push('child-needs-review');
    if(r.state.kind==='cancelled'||r.state.kind==='ended'&&r.state.outcome!=='normal')review.push('run-needs-review:'+r.id);
-   if(isTerminal(r)&&!normal(r)||normal(r)&&(ordinaryReply(r)||!n.inbox&&!dependencies(g,n).length||ready(g,n,runs))){
+   if(isTerminal(r)&&!normal(r)||normal(r)&&(!n.inbox&&!dependencies(g,n).length||ready(g,n,runs))){
     if(!n.submissions.some(s=>s.runId===r.id))n.submissions.push({id:r.id,runId:r.id,requestId:n.id,version:Math.max(0,...n.submissions.map(s=>s.version))+1,outcome:r.state.kind==='ended'?r.state.outcome:'cancelled'});
    }
    if(ready(g,n,runs)&&review.length===0)n.state={kind:'submitted',resultId:r.id};
