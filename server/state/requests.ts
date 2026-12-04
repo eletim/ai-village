@@ -14,7 +14,7 @@ export type Replacement={replacementId:string;actorRunId:string;resultId:string;
 export type InboxItem={diagnostic?:unknown;source?:{actor:Actor;actorRunId?:string;operation?:string};id:string;kind:'request'|'supplement'|'result';text:string;createdAt:string;result?:Omit<Response,'decision'>&{outcome?:string;reason?:string|null};attempts:string[];handledBy?:string;retiredBy?:string};
 export type InputClaim={runId:string;ids:string[];operationId:string};
 export type Recipient={kind:'conversation';conversationId:string}|{kind:'human'}|{kind:'request';requestId:string};
-export type Node={observationCorrections?:{operationId:string;runId:string;priorSubmission:Submission}[];conversationWait?:{reportId:string;runId:string;answerInputId?:string};selfResume?:SelfResume;recipient:Recipient;createdBy:Actor;planned:boolean;inbox?:InboxItem[];inputClaims?:InputClaim[];metadata:Record<string,unknown>;claims:Claim[];replacements:Replacement[];invalidatedRuns:string[];replacementId?:string;id:string;parentId:string|null;requester:{kind:'conversation';conversationId:string;agentId:string}|{kind:'human'}|{kind:'agent';agentId:string;requestId:string};assignee:string|null;runAgents:Record<string,string>;runIds:string[];currentRunId:string|null;reportRunId:string|null;reportMode:boolean;state:RequestState;submissions:Submission[];handling:Handling[];declarations:{id:string;runId:string;at:number;invalidated?:string}[];decisions:{actor:Actor;reason:string}[]};
+export type Node={replyContract?:5;observationCorrections?:{operationId:string;runId:string;priorSubmission:Submission}[];conversationWait?:{reportId:string;runId:string;answerInputId?:string};selfResume?:SelfResume;recipient:Recipient;createdBy:Actor;planned:boolean;inbox?:InboxItem[];inputClaims?:InputClaim[];metadata:Record<string,unknown>;claims:Claim[];replacements:Replacement[];invalidatedRuns:string[];replacementId?:string;id:string;parentId:string|null;requester:{kind:'conversation';conversationId:string;agentId:string}|{kind:'human'}|{kind:'agent';agentId:string;requestId:string};assignee:string|null;runAgents:Record<string,string>;runIds:string[];currentRunId:string|null;reportRunId:string|null;reportMode:boolean;state:RequestState;submissions:Submission[];handling:Handling[];declarations:{id:string;runId:string;at:number;invalidated?:string;boundary?:string}[];decisions:{actor:Actor;reason:string}[]};
 export type Graph={version:3;rootId:string;nodes:Node[];operations:{id:string;payload:string;acceptedPayload?:string;allowOmittedResults?:true}[]};
 export type Evidence={run:Run;ownerId:string;agentId:string}[];
 export const node=(g:Graph,id:string)=>g.nodes.find(n=>n.id===id);
@@ -23,18 +23,21 @@ const current=(n:Node,runs:Evidence)=>owned(n,runs).find(r=>r.id===n.currentRunI
 const normal=(r:Run|undefined)=>r?.state.kind==='ended'&&r.state.outcome==='normal';
 const correlated=(r:Run|undefined)=>!!r?.facts.some(f=>f.type==='input')&&(r.state.kind==='running'||normal(r));
 export const latest=(n:Node)=>n.submissions.find(s=>s.runId===n.currentRunId&&!s.observationRetraction);
-export const handled=(parent:Node,s:Submission)=>parent.handling.some(h=>h.requestId===s.requestId&&h.resultId===s.id&&h.version===s.version);
+export const handled=(parent:Node,s:Submission)=>parent.replyContract===5?!!parent.inbox?.some(i=>i.result?.resultId===s.id&&i.result.version===s.version&&i.handledBy&&!i.retiredBy):parent.handling.some(h=>h.requestId===s.requestId&&h.resultId===s.id&&h.version===s.version);
 const inputBlocksAcceptance=(n:Node,s:Submission)=>n.inbox?.some(i=>!i.handledBy&&!i.retiredBy&&(s.outcome==='normal'||i.kind!=='request'));
 export function dependencies(g:Graph,n:Node){return g.nodes.filter(c=>c.parentId===n.id);}
-export function resolved(g:Graph,n:Node):boolean{return dependencies(g,n).every(c=>{if(c.replacementId||c.planned&&c.state.kind==='withdrawn')return true;const s=latest(c);return !!s&&([...n.handling].reverse().find(h=>h.resultId===s.id&&h.version===s.version)?.decision==='accept')&&['completed','withdrawn'].includes(c.state.kind);});}
+export function resolved(g:Graph,n:Node):boolean{return dependencies(g,n).every(c=>{if(c.replacementId||c.planned&&c.state.kind==='withdrawn')return true;const s=latest(c);if(n.replyContract===5)return !!s&&s.outcome!=='unconfirmed'&&(['submitted','completed','withdrawn'].includes(c.state.kind)||['failed','interrupted','cancelled'].includes(s.outcome))&&handled(n,s)&&!c.inbox?.some(i=>!i.handledBy&&!i.retiredBy)&&!c.conversationWait&&c.selfResume?.current?.status!=='scheduled'&&resolved(g,c);return !!s&&([...n.handling].reverse().find(h=>h.resultId===s.id&&h.version===s.version)?.decision==='accept')&&['completed','withdrawn'].includes(c.state.kind);});}
 export function waitingForConversation(n:Node,r:Run|undefined):boolean{
  const wait=n.conversationWait;
  return n.recipient?.kind==='conversation'&&!n.parentId&&!!wait&&!n.inbox?.some(i=>i.id===wait.answerInputId&&!!i.handledBy)&&!(normal(r)&&n.declarations.some(d=>d.runId===r?.id&&!d.invalidated));
 }
 export const ordinaryReply=(r:Run|undefined)=>r?.responseMode==='ordinary-worker'&&r.phase==='work'&&r.state.kind==='ended'&&r.facts.some(f=>f.type==='input')&&r.facts.some(f=>f.type==='terminal')&&!r.supersededBy;
+// A closure snapshot is a declaration attachment, not a second state authority.
+export const closureBoundary=(g:Graph,n:Node)=>JSON.stringify({inputs:(n.inbox||[]).filter(i=>!i.retiredBy).map(i=>i.id),children:dependencies(g,n).map(c=>[c.id,c.currentRunId,latest(c)?.id,latest(c)?.version]),reservation:n.selfResume?.version||0});
+export const coordinatorReply=(n:Node,r:Run|undefined)=>n.replyContract===5&&r?.responseMode==='ordinary-coordinator'&&r.phase==='work'&&normal(r)&&correlated(r)&&!r.supersededBy&&!n.invalidatedRuns.includes(r.id);
 export function ready(g:Graph,n:Node,runs:Evidence):boolean{
  const r=current(n,runs);
- return !waitingForConversation(n,r)&&n.selfResume?.current?.status!=='scheduled'&&!(n.inbox||[]).some(i=>!i.handledBy&&!i.retiredBy)&&normal(r)&&(r?.phase==='report'||!dependencies(g,n).length||n.declarations.some(d=>d.runId===r?.id&&!d.invalidated))&&resolved(g,n);
+ return !waitingForConversation(n,r)&&n.selfResume?.current?.status!=='scheduled'&&!(n.inbox||[]).some(i=>!i.handledBy&&!i.retiredBy)&&normal(r)&&(r?.phase==='report'||(r?.responseMode==='ordinary-coordinator'?n.declarations.some(d=>d.runId===r.id&&!d.invalidated&&d.boundary===closureBoundary(g,n)):!dependencies(g,n).length||n.declarations.some(d=>d.runId===r?.id&&!d.invalidated)))&&resolved(g,n);
 }
 /** Derived continuation evidence, never a second persisted lifecycle. */
 export function waitingReason(g:Graph,n:Node,runs:Evidence):string|null{
@@ -56,7 +59,7 @@ export function refreshProgressReviews(g:Graph,runs:Evidence):Graph{
   for(const c of dependencies(g,n))visit(c);
   if(n.state.kind!=='active')return;
   const r=current(n,runs),review=n.state.review.filter(x=>!['dependencies-unresolved','progress-stalled','child-needs-review'].includes(x));
-  if(dependencies(g,n).some(c=>!c.replacementId&&c.state.kind==='active'&&c.state.review.length))review.push('child-needs-review');
+  if(n.replyContract!==5&&dependencies(g,n).some(c=>!c.replacementId&&c.state.kind==='active'&&c.state.review.length))review.push('child-needs-review');
   if(normal(r)&&!ready(g,n,runs)&&!waitingReason(g,n,runs))review.push('progress-stalled');
   n.state={kind:'active',review:[...new Set(review)]};
  };
@@ -78,6 +81,12 @@ export function reconcileGraph(source:Graph,runs:Evidence):Graph{
   for(const i of n.inbox||[])if(!i.handledBy&&!i.retiredBy&&i.attempts.includes(r.id)&&!i.result){i.handledBy=r.id;committed=true;}
  }
 
+ // Only native-normal replies acknowledge their delivered batch. Result acknowledgement
+ // records receipt/response, never an accept claim or a quality judgment.
+ for(const n of g.nodes)for(const r of owned(n,runs))if(coordinatorReply(n,r)){
+  for(const i of n.inbox||[])if(!i.handledBy&&!i.retiredBy&&i.attempts.includes(r.id)){i.handledBy=r.id;committed=true;}
+ }
+ for(const n of g.nodes)if(n.replyContract===5)for(const d of n.declarations)if(d.boundary&&!d.invalidated&&d.boundary!==closureBoundary(g,n))d.invalidated='scope-changed';
  for(const n of g.nodes)for(const claim of n.inputClaims||[]){
   const r=owned(n,runs).find(r=>r.id===claim.runId);
   if(!normal(r)||!correlated(r)||r?.supersededBy||n.invalidatedRuns.includes(claim.runId))continue;
@@ -116,12 +125,15 @@ export function reconcileGraph(source:Graph,runs:Evidence):Graph{
   if(n.state.kind==='active'){
    const retryResolved=normal(r)&&r.phase==='work'&&r.retryOf&&n.declarations.some(d=>d.runId===r.id&&!d.invalidated);
    const review=n.state.review.filter(x=>!['needs-decision','dependencies-unresolved','progress-stalled','child-needs-review'].includes(x)&&!(retryResolved&&x==='run-needs-review:'+r.retryOf));
-   if(dependencies(g,n).some(c=>!c.replacementId&&c.state.kind==='active'&&c.state.review.length))review.push('child-needs-review');
+   if(n.replyContract!==5&&dependencies(g,n).some(c=>!c.replacementId&&c.state.kind==='active'&&c.state.review.length))review.push('child-needs-review');
    if(r.state.kind==='cancelled'||r.state.kind==='ended'&&r.state.outcome!=='normal')review.push('run-needs-review:'+r.id);
-   if(isTerminal(r)&&!normal(r)||normal(r)&&(ordinaryReply(r)||!n.inbox&&!dependencies(g,n).length||ready(g,n,runs))){
+   if(isTerminal(r)&&!normal(r)||normal(r)&&(coordinatorReply(n,r)||ordinaryReply(r)||!n.inbox&&!dependencies(g,n).length||ready(g,n,runs))){
     if(!n.submissions.some(s=>s.runId===r.id))n.submissions.push({id:r.id,runId:r.id,requestId:n.id,version:Math.max(0,...n.submissions.map(s=>s.version))+1,outcome:r.state.kind==='ended'?r.state.outcome:'cancelled'});
    }
-   if(ready(g,n,runs)&&review.length===0)n.state={kind:'submitted',resultId:r.id};
+   if(ready(g,n,runs)&&review.length===0){
+    n.state={kind:'submitted',resultId:r.id};
+    if(n.replyContract===5)for(const c of dependencies(g,n))if(c.state.kind==='submitted'||c.state.kind==='active')c.state={kind:'completed',by:'program',reason:'scope-submitted:'+r.id};
+   }
    else {
     if(normal(r)&&!ready(g,n,runs)&&!waitingReason(g,n,runs))review.push('progress-stalled');
     n.state={kind:'active',review:[...new Set(review)]};
@@ -204,6 +216,21 @@ export function transitionGraph(source:Graph,e:Event,runs:Evidence):Result<Graph
   const old=g.operations.find(o=>o.id===e.operationId);if(old)return old.payload===payload?accept(g):reject('operation-id-reused');
   const r=owned(n,runs).find(r=>r.id===e.runId);
   if(!r)return reject('run-membership-mismatch');
+  if(n.replyContract===5&&r.responseMode==='ordinary-coordinator'){
+   if(e.type!=='finish'||e.inputs?.length||e.results.length)return reject('ordinary-reply-no-claims');
+   if(n.currentRunId!==r.id||!correlated(r)||r.supersededBy||n.state.kind!=='active')return reject('current-correlated-run-required');
+   if(n.selfResume?.current?.status==='scheduled'||n.conversationWait&&!n.conversationWait.answerInputId)return reject('scope-still-waiting');
+   if(n.inbox?.some(i=>!i.retiredBy&&!i.handledBy&&!i.attempts.includes(r.id)))return reject('scope-has-undelivered-input');
+   for(const c of dependencies(g,n)){
+    if(c.replacementId||c.state.kind==='withdrawn')continue;
+    const childRun=current(c,runs),s=latest(c);
+    if(c.state.kind==='active'&&childRun?.state.kind==='ended'&&childRun.state.outcome==='normal')return reject('scope-child-not-submitted');
+    if(!childRun||!isTerminal(childRun)||childRun.state.kind==='ended'&&childRun.state.outcome==='unconfirmed'||!s||c.inbox?.some(i=>!i.retiredBy&&!i.handledBy)||c.selfResume?.current?.status==='scheduled'||c.conversationWait)return reject('scope-dependencies-unresolved');
+    if(!n.inbox?.some(i=>!i.retiredBy&&i.result?.resultId===s.id&&i.result.version===s.version&&(i.handledBy||i.attempts.includes(r.id))))return reject('scope-result-not-delivered');
+   }
+   n.declarations.push({id:e.operationId,runId:r.id,at:e.at,boundary:closureBoundary(g,n)});
+   g.operations.push({id:e.operationId,payload});return accept(reconcileGraph(g,runs));
+  }
   if(n.inbox){
    if(!Array.isArray(e.inputs)||new Set(e.inputs).size!==e.inputs.length||n.currentRunId!==r.id||!correlated(r)||n.state.kind!=='active')return reject('explicit-current-inputs-required');
    for(const id of e.inputs){const item=n.inbox.find(i=>i.id===id);if(!item||item.handledBy||item.retiredBy||!item.attempts.includes(r.id))return reject('stale-or-foreign-input');if(item.result&&!e.results.some(ref=>ref.resultId===item.result!.resultId&&ref.version===item.result!.version&&ref.requestId===item.result!.requestId))return reject('result-decision-required');}

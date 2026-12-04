@@ -372,7 +372,7 @@ export class DirectAgents {
     }));
   }
   // Preserve the exact installed contract; new worker sessions use version 4.
-  startupInstructions(a){const rules=this.connectionRules(a);return a?.inputEnvelope?.contract===4?rules.startup4():a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();}
+  startupInstructions(a){const rules=this.connectionRules(a);return a?.inputEnvelope?.contract===5?rules.startup5():a?.inputEnvelope?.contract===4?rules.startup4():a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();}
   async installInstructions(a){
     if(a.tabId){
      const observed=await initialInputObservation(this,a);
@@ -380,7 +380,7 @@ export class DirectAgents {
     }
     let envelope={mode:'migration-required',reason:'startup-receipt-invalid'};
     try{
-      const contract=installContract(a),rules=this.connectionRules(a),body=contract===4?rules.startup4():contract===3?rules.startup3():rules.startup();
+      const contract=installContract(a),rules=this.connectionRules(a),body=contract===5?rules.startup5():contract===4?rules.startup4():contract===3?rules.startup3():rules.startup();
       const receipt=JSON.parse(await this.execute(a,['python3','-c',installInstructionsScript,a.workspaceId,a.provider,...(a.tabId?['repair-unused']:[]),body]));
       if(receipt.installed===true&&receipt.hash===createHash('sha256').update(body).digest('hex'))envelope={mode:'startup-v2',hash:receipt.hash,installedAt:now(),...(contract!==2?{contract}:{})};
     }catch{envelope={mode:'migration-required',reason:'startup-instructions-unavailable'};}
@@ -567,10 +567,12 @@ export class DirectAgents {
     if(runState(r)!=='queued'||r.phase==='report'&&!this.flow.reportCurrent(r))return r;
     // Contract 3 secretary turn (4.1, 4.4): only the tag; the Project policy is mentioned once when
     // the secretary has not seen its current version.
-    const plain=startupContract(a)===3&&!!r.conversationId;
+    const plain=[3,5].includes(startupContract(a))&&!!r.conversationId;
+    const legacyDelivery=plain&&startupContract(a)===5&&r.conversationSource?.deliveryId&&this.conversations.record(r.conversationId).deliveries.find(e=>e.id===r.conversationSource.deliveryId)?.secretaryContract!==5;
+    const coordinator=this.flow.coordinator(r);
     const ordinary=this.flow.ordinaryWorker(r,a),workerProjectId=a.projectId;
-    const workerGuide=ordinary&&a.projectId?await this.projectGuides.get(a.projectId):null;
-    if(ordinary&&a.projectId&&!workerGuide?.available)throw Error('工房へのProject方針を取得できません');
+    const workerGuide=(ordinary||coordinator)&&a.projectId?await this.projectGuides.get(a.projectId):null;
+    if((ordinary||coordinator)&&a.projectId&&!workerGuide?.available)throw Error('工房へのProject方針を取得できません');
     const guide=plain&&a.projectId?await this.projectGuides.get(a.projectId,'secretary').catch(()=>null):null;
     if(r.purposeContinuation){
       confirmed=await this.observe(a);
@@ -598,7 +600,10 @@ export class DirectAgents {
       // Pin the input/response contract in the dispatch transaction, never infer it for old runs.
       if(ordinary!==this.flow.ordinaryWorker(r,a)||ordinary&&workerProjectId!==a.projectId)throw Error('工房の担当関係が照会中に変更されました');
       if(ordinary)r.responseMode='ordinary-worker';
-      const body=ordinary?this.flow.workerPrompt(r,workerGuide):(startupContract(a)===4?this.connectionRules(a).startup()+'\n':'')+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
+      if(coordinator)r.responseMode='ordinary-coordinator';
+      if(plain&&startupContract(a)===5&&!legacyDelivery)r.responseMode='ordinary-secretary';
+      const secretaryRole=legacyDelivery?'この配送は旧契約の仕事です。従来の成果確認とaccept/followup/ask手順を維持してください。必要なら village help で確認します。\n\n':plain&&startupContract(a)===5?'秘書として人間と相談し、明示依頼は原則Projectリーダーへ village order --run '+r.id+' \"依頼\" で任せます。結果を確認し不足なら同じ仕事へfollowup、十分なら普通に返答。accept/finishは不要です。\n\n':'';
+      const body=ordinary?this.flow.workerPrompt(r,workerGuide):coordinator?this.flow.coordinatorPrompt(r,workerGuide):([4,5].includes(startupContract(a))&&!plain?this.connectionRules(a).startup()+'\n':'')+secretaryRole+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
       const text=a.provider==='codex'?body.trim():body;
       if(r.steerTarget){const previous=this.flow.run(r.steerTarget.runId);if(r.conversationId)changeRun(previous,{type:'supersede',actor:'human',successorId:r.id});else changeRun(previous,{type:'close-tracking',actor:'human',reason:'steering-successor-dispatched'});}
       changeRun(r,{type:'dispatch',actor:'program',at:Date.now(),sessionId:confirmed.sessionId||null,agentIdle:true});

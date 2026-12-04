@@ -15,6 +15,7 @@ export function procedureText(m){return '手続きの補完案内（人間の追
 export function updateProcedureGuidance(flow,q){
  let changed=false;
  for(const w of q.requestGraph.nodes){
+  if(w.replyContract===5)continue;
   const r=flow.run(w.currentRunId),confirmed=normal(r)&&!w.invalidatedRuns.includes(r.id),guides=(w.inbox||[]).filter(i=>i.procedure);
   for(const i of guides.filter(pending)){
    const m=i.procedure.missing,remaining=m.inputs.some(id=>w.inbox.some(x=>x.id===id&&pending(x))),finishPending=m.finish&&!(confirmed&&w.declarations.some(d=>d.runId===r.id&&!d.invalidated))&&w.state.kind==='active';

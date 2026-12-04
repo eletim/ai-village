@@ -63,6 +63,7 @@ export class RequestFlow {
  results(id,workId){const q=this.root(id);this.work(q,workId);return structuredClone(resultEntries(this.d.data,q).filter(e=>e.parentWorkId===workId).map(e=>({...e,output:this.run(e.resultRunId)?.output||'',error:this.run(e.resultRunId)?.error||null})));}
  createWork(q,{assignee,parentId=null,createdBy='human',metadata={},recipient,requester},text,op,origin){
   const w=newNode(q,{id:randomUUID(),assignee,parentId,createdBy,metadata});
+  if(this.d.agent(assignee)?.inputEnvelope?.contract===5&&!metadata.diagnosticPurpose&&!rootNode(q)?.metadata.diagnosticPurpose)w.replyContract=5;
   if(!parentId){q.rootWorkId=w.id;q.requestGraph.rootId=w.id;}
   if(recipient)w.recipient=recipient;if(requester)w.requester=requester;
   const r=this.enqueue(q,w,text,op,origin);
@@ -83,10 +84,24 @@ export class RequestFlow {
   if(w.inbox&&['retry','continuation'].includes(origin)){for(const i of w.inbox.filter(i=>!i.handledBy&&!i.retiredBy))i.attempts.push(r.id);}
   return r;
  }
+ coordinator(r){if(r.responseMode)return r.responseMode==='ordinary-coordinator';const q=this.d.data.requests.find(q=>q.id===r.humanRequestId),w=q?.requestGraph.nodes.find(w=>w.id===r.workId);return !!w&&w.replyContract===5&&r.phase!=='report'&&!isDiagnosticRun(this.d,r)&&!this.ordinaryWorker(r);}
  ordinaryWorker(r,a=this.d.agent(r.agentId)){
-  if(a.runtimeMigrations?.length||a.inputEnvelope?.mode!=='startup-v2'||a.inputEnvelope.contract!==4||a.location!=='workshop'||r.phase==='report'||r.conversationId||!r.humanRequestId||isDiagnosticRun(this.d,r))return false;
+  if(a.runtimeMigrations?.length||a.inputEnvelope?.mode!=='startup-v2'||![4,5].includes(a.inputEnvelope.contract)||a.location!=='workshop'||r.phase==='report'||r.conversationId||!r.humanRequestId||isDiagnosticRun(this.d,r))return false;
   const q=this.root(r.humanRequestId),w=this.work(q,r.workId),parent=q.requestGraph.nodes.find(n=>n.id===w.parentId);
   return q.inputProtocol===1&&!!parent&&w.assignee===a.id&&w.runAgents[r.id]===a.id&&!q.requestGraph.nodes.some(n=>n.parentId===w.id)&&!this.d.data.projects.some(p=>!p.deletedAt&&p.leaderAgentId===a.id);
+ }
+ coordinatorPrompt(r,guide){
+  const q=this.root(r.humanRequestId),w=this.work(q,r.workId),a=this.d.agent(r.agentId);
+  const inputs=this.inputs(q.id,w.id).filter(i=>i.attempts.includes(r.id));
+  if(inputs.some(i=>i.textSourceUnavailable))throw Error('入力全文を取得できません');
+  const children=q.requestGraph.nodes.filter(n=>n.parentId===w.id).map(n=>({work:n.id,agent:n.assignee,state:n.state}));
+  const workers=this.d.data.agents.filter(x=>x.projectId===a.projectId&&x.location==='workshop'&&x.id!==a.id&&!x.deletedAt).map(x=>({id:x.id,name:x.name}));
+  return ['リーダーとして成果を独立確認し、必要なら同じ子へ追加指示してください。採用申告/入力ID列挙/respondは不要。待つ時は普通に返答。担当範囲の作業・待機がなくなった時だけ village finish --run '+r.id+' で提出し普通に返答。正常終了や提出を目的達成と断定しない。',
+   '操作: village order --run '+r.id+' --assignee AGENT "依頼" / village followup --run '+r.id+' [子work] "追加指示" / village ask --run '+r.id+' "質問" / village status --run '+r.id,
+   guide?.available?'Project方針（追加許可ではありません）:\n'+guide.content:'',
+   '元依頼:\n'+(w.metadata.instruction||q.instruction),'担当候補と既存の子（新しい許可ではありません）:\n'+JSON.stringify({workers,children}),
+   ...inputs.map(i=>(i.result?'担当の返答（資料）':'今回の指示')+':\n'+i.text),
+   '失敗・訂正・未確認を正確に引き継いでください。受付不明の操作は再送しない。\n<village run="'+r.id+'"/>'].filter(Boolean).join('\n\n');
  }
  workerPrompt(r,guide){
   const q=this.root(r.humanRequestId),w=this.work(q,r.workId);
@@ -212,6 +227,15 @@ export class RequestFlow {
   if(x.inputs!==undefined&&(!Array.isArray(x.inputs)||x.inputs.length>100||x.inputs.some(id=>typeof id!=='string')))fail('inputsは入力IDの配列です',400);
   const r=this.run(x.runId);if(!r||r.humanRequestId!==q.id||r.workId!==w.id)fail('runの所属が一致しません');
   if(x.results!==undefined&&(!Array.isArray(x.results)||x.results.length>100||x.results.some(s=>!s||typeof s.requestId!=='string'||typeof s.resultId!=='string'||!Number.isInteger(s.version)||!['accept','rework'].includes(s.decision))))fail('resultsにはrequestId/resultId/version/decisionを指定してください',400);
+  if(this.coordinator(r)){
+   if(!finish||x.inputs?.length||x.results?.length)fail('この契約ではaccept/respondとID列挙は不要です。普通に返答し、担当範囲を閉じる時だけfinishを使います');
+   await this.actor(q,w,r.id);
+   return this.d.persist(async()=>{
+    observeRequest(this.d.data,q);
+    applyGraph(this.d.data,q,{type:'finish',actor:'agent',requestId:w.id,runId:r.id,operationId:x.operationId,results:[],at:Date.now()});
+    q.revision++;await this.d.save();return workDTO(w);
+   });
+  }
   const old=q.requestGraph.operations.find(o=>o.id===x.operationId);
   if(old){const prior=JSON.parse(old.acceptedPayload||old.payload);if(x.results===undefined&&!old.allowOmittedResults)fail('resultsを明示してください。対応申告なしはresults:[]です',400);if(prior.runId!==r.id||prior.type!==(finish?'finish':'respond')||(x.results!==undefined&&JSON.stringify(prior.results)!==JSON.stringify(x.results))||JSON.stringify(prior.inputs)!==JSON.stringify(x.inputs))fail('operationIdの再利用です');return workDTO(this.work(q,w.id));}
   if(!Array.isArray(x.results))fail('resultsを明示してください。requests resultsで取得しrequestId/resultId/version/decisionを指定。対応申告なしはresults:[]です',400);
