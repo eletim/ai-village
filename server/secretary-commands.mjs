@@ -14,7 +14,7 @@ export const SECRETARY_COMMANDS_HELP=[
  'village order --run RUN [--assignee AGENT_ID | --target JSON] "指示文"：同じProjectの担当へ仕事を依頼する。秘書は省略時Projectリーダー、仕事担当は直属の子仕事を作る。宛先付き人間入力では保存された対象へ送る。',
  'order --diagnostic は村の診断・読取・報告だけの通常仕事を登録する。現在の人間入力を処理する秘書が意味と元許可を確認し指定し、担当は selfResume event:self-check を登録できる。一般仕事や子仕事からの自己昇格は不可。',
  'village followup --run RUN [PURPOSE] "指示文"：同じ目的の仕事に追加指示・差し戻しをする（結果配送回は届いた仕事、対象が1つなら PURPOSE は省略可）。',
- 'village accept --run RUN [PURPOSE] "理由"：届いた担当の結果を確かめて採用する。人間への達成報告は秘書が判断する。',
+ 'village accept --run RUN [PURPOSE] "理由"：旧契約専用。届いた担当の結果を確かめて採用する。契約5は採用申告不要。',
  'village ask --run RUN [PURPOSE] "質問"：届いた結果について、人間にしか決められないことを人間へ質問する。',
  'village withdraw --run RUN PURPOSE "理由"：目的の仕事を取り下げる（実行済みの外部操作は取り消されない）。',
  'village status --run RUN：必要時に仕事・依頼先・成果と状態を照合する。秘書は保存済み依頼の結果待ちなら返答を終え、後から届く成果を確認する。',
@@ -147,7 +147,8 @@ export class SecretaryCommands {
   const input={conversationId:x.c.id,actorRunId:run,operationId,humanRequestId:event.humanRequestId,deliveryId:event.id,expectedPurposeVersion:view.version,decision:action==='accept'?'accept':'question',reason,...(action==='ask'?{question:reason}:{}),...(!current?{resultOnly:true}:{})};
   return this.d.conversations.decide(input).catch(e=>guide(e,action));
  }
- async accept(run,reason,purpose){return this.decide(run,purpose,reason,'accept');}
+ async finish(run){const x=await this.context(run);if(!x.w||!this.d.flow.coordinator(x.r))fail('finish --runは新契約の仕事担当だけが使います');return this.d.flow.finish({humanRequestId:x.q.id,workId:x.w.id,runId:run,operationId:this.operationId(run,'finish',[])});}
+ async accept(run,reason,purpose){const r=this.d.flow.run(run);if(r&&['ordinary-coordinator','ordinary-secretary'].includes(r.responseMode)){const x=await this.context(run);if(x.w?.replyContract===5||x.c&&this.d.flow.root(this.purpose(x,purpose,{optional:true})).requestGraph.nodes[0].replyContract===5)fail('新契約ではacceptは不要です。成果を確認し、追加指示または普通の返答をしてください');}return this.decide(run,purpose,reason,'accept');}
  async ask(run,question,purpose){return this.decide(run,purpose,question,'ask');}
  async withdraw(run,purpose,reason){
   const x=await this.context(run);if(x.w){const w=this.child(x,purpose);return this.d.flow.withdrawChild({humanRequestId:x.q.id,workId:w.id,actorRunId:run,operationId:this.operationId(run,'withdraw',[w.id,reason]),reason});}

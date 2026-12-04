@@ -43,7 +43,7 @@ original=p.read_text()
 if '# purplemux context' not in original:raise ValueError('unsupported workspace prompt')
 if '<ai-village-instructions' in original:
  if not repair:raise ValueError('existing startup contract: fresh workspace required')
- blocks=list(re.finditer(r'<ai-village-instructions version="[1234]">.*?</ai-village-instructions>',original,re.S))
+ blocks=list(re.finditer(r'<ai-village-instructions version="[12345]">.*?</ai-village-instructions>',original,re.S))
  if len(blocks)!=1 or original.count('<ai-village-instructions')!=1:raise ValueError('ambiguous startup contract')
  m=blocks[0]
  original=original[:m.start()]+original[m.end():]
@@ -60,12 +60,12 @@ if not re.fullmatch(r'ws-[A-Za-z0-9_-]+',ws) or provider not in ('claude','codex
 root=Path.home()/'.purplemux'/'workspaces'/ws
 p=root/(provider+'-prompt.md')
 if root.is_symlink() or p.is_symlink() or not p.is_file():raise ValueError('workspace prompt unavailable')
-blocks=re.findall(rb'<ai-village-instructions version="[1234]">.*?</ai-village-instructions>',p.read_bytes(),re.S)
+blocks=re.findall(rb'<ai-village-instructions version="[12345]">.*?</ai-village-instructions>',p.read_bytes(),re.S)
 print(json.dumps({'verified':any(hashlib.sha256(b).hexdigest()==expected for b in blocks)}))
 `;
 
 // New workshops use contract 4; existing 2/3 sessions keep their installed contract.
 // Only delegated, non-leader work receives the ordinary-response dispatch contract.
-export const installContract=a=>a?.location==='mayor'?3:4;
-export const startupContract=a=>a?.inputEnvelope?.mode==='startup-v2'&&[3,4].includes(a.inputEnvelope.contract)?a.inputEnvelope.contract:2;
+export const installContract=()=>5;
+export const startupContract=a=>a?.inputEnvelope?.mode==='startup-v2'&&[3,4,5].includes(a.inputEnvelope.contract)?a.inputEnvelope.contract:2;
 

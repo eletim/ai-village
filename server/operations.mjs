@@ -25,6 +25,7 @@ function secretaryCommand(direct,action,args){
  if(run===undefined)throw Error('--run に発言の末尾の <village run="…"/> の値を指定してください。使い方: village help');
  const c=direct.secretaryCommands,text=value=>{if(typeof value!=='string'||!value.trim())throw Error('本文を指定してください。使い方: village help');return value;};
  const count=(...allowed)=>{if(!allowed.includes(rest.length))throw Error(action+' の引数の数が違います。使い方: village help');};
+ if(action==='finish'){count(0);return c.finish(run);}
  if(action==='order'){count(1);return c.order(run,text(rest[0]),assignee,target,diagnostic);}
  if(action==='followup'){count(1,2);return rest.length===2?c.followup(run,rest[0],text(rest[1])):c.followup(run,undefined,text(rest[0]));}
  if(action==='accept'){count(1,2);return c.accept(run,text(rest.at(-1)),rest.length===2?rest[0]:undefined);}
@@ -39,6 +40,7 @@ export class VillageOperations {
     this.commands = [
       // Secretary operations first, so `help` shows them before the detailed registry.
       ...(direct?[['order',0,true],['followup',1,true],['accept',2,true],['ask',3,true],['withdraw',4,true],['status',5,false]].map(([action,line,mutation])=>({name:action,usage:secretaryUsage[line].replace(/^village /,'')+' '+(action==='order'?secretaryUsage.slice(6).join(' '):secretaryUsage[6]),mutation,run:args=>secretaryCommand(direct,action,args)})):[]),
+      ...(direct?[{name:'finish',usage:'finish --run RUN (契約5の担当範囲を追加作業・待機なしで提出。品質/達成認定ではない)',mutation:true,run:args=>secretaryCommand(direct,'finish',args)}]:[]),
       ...(travelRegistry?[
         {name:'travel list',usage:'travel list (registered computers and folders; IDs and revision)',run:args=>{if(args.length)throw Error('引数は不要です');return travelRegistry.snapshot();}},
         {name:'travel update',usage:'travel update JSON {revision,entity:computer|folder,action:add|edit|delete,id?,computerId?,name?,sshHost?,cwd?,notes?}',mutation:true,run:args=>{if(args.length!==1)throw Error('JSONを1つ指定してください');return travelRegistry.update(JSON.parse(args[0]));}}

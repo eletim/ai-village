@@ -12,13 +12,13 @@ import {installInstructionsScript,verifyInstructionsScript,startupContract} from
 import {inputHash} from './model-fixtures.mjs';
 import {purposeFixture} from './purpose-fixture.js';
 
-test('new secretaries are installed on contract 3; leaders and workshops stay on contract 2',async()=>{
+test('new sessions install contract 5; legacy contract 3 text remains unchanged',async()=>{
  const d=new DirectAgents({dir:'/unused',notifier:{status:()=>({})}});d.save=async()=>{};
  const bodies=[];d.execute=async(_a,args)=>{bodies.push(args.at(-1));return JSON.stringify({installed:true,hash:inputHash(args.at(-1))});};
  const secretary={workspaceId:'ws-s',provider:'claude',location:'mayor'},leader={workspaceId:'ws-l',provider:'codex',location:'workshop'};
  await d.installInstructions(secretary);await d.installInstructions(leader);
- assert.match(bodies[0],/^<ai-village-instructions version="3">/);assert.equal(secretary.inputEnvelope.contract,3);assert.equal(secretary.inputEnvelope.mode,'startup-v2');assert.equal(startupContract(secretary),3);
- assert.match(bodies[1],/^<ai-village-instructions version="2">/);assert.equal(leader.inputEnvelope.contract,undefined);assert.equal(startupContract(leader),2);
+ assert.match(bodies[0],/^<ai-village-instructions version="5">/);assert.equal(secretary.inputEnvelope.contract,5);assert.equal(secretary.inputEnvelope.mode,'startup-v2');assert.equal(startupContract(secretary),5);
+ assert.match(bodies[1],/^<ai-village-instructions version="5">/);assert.equal(leader.inputEnvelope.contract,5);assert.equal(startupContract(leader),5);
  // The role is explained once, without procedures, in a few hundred characters.
  const v3=new AgentRules('http://127.0.0.1:5173').startup3();
  assert(v3.length<700,String(v3.length));assert.match(v3,/秘書です/);assert.match(v3,/village help/);assert.match(v3,/--run/);
