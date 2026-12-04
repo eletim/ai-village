@@ -35,7 +35,7 @@ export async function fixture(t,{reportMode=false,protocol=1,commonRequests=fals
  await service.save();await service.tick();
  const submit=async(r,transform=x=>x)=>{
   const native=runtimes.get(service.agent(r.agentId).workspaceId.replace(/^ws-/,'')),text=sent.findLast(s=>s.agentId===r.agentId)?.text;
-  assert(text.includes(r.id));assert.equal(r.inputMarker,undefined);const tid=r.conversationId&&r.steerTarget?r.steerTarget.turnId:randomUUID();native.cursor+=10;
+  assert(r.responseMode==='ordinary-worker'||text.includes(r.id));assert.equal(r.inputMarker,undefined);const tid=r.conversationId&&r.steerTarget?r.steerTarget.turnId:randomUUID();native.cursor+=10;
   native.inputs.push({id:'input-'+(r.steerTarget?randomUUID():tid),turnId:tid,hash:inputHash(transform(text)),offset:native.cursor,explicitTurn:true,source:service.agent(r.agentId).provider==='claude'?'claude-user':'response',text:transform(text)});
   if(!native.turns.some(t=>t.id===tid))native.turns.push({id:tid,state:'running',output:''});await service.tick();assert.equal(receipt(r).acceptance,'accepted');return tid;
  };

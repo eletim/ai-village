@@ -1,6 +1,6 @@
 import {conversationRequestOwner} from './conversation-request-owner.mjs';
-import {node,graphSteps,transitionGraph,latest,handled} from './state/requests.ts';
-export const evidence=(data,q)=>data.runs.filter(r=>r.humanRequestId===q.id).map(r=>({run:r.runModel,ownerId:r.workId,agentId:r.agentId}));
+import {node,graphSteps,transitionGraph,latest,handled,ordinaryReply} from './state/requests.ts';
+export const evidence=(data,q)=>data.runs.filter(r=>r.humanRequestId===q.id).map(r=>({run:{...r.runModel,...(r.responseMode?{responseMode:r.responseMode}:{})},ownerId:r.workId,agentId:r.agentId}));
 export const rootNode=q=>node(q.requestGraph,q.rootWorkId);
 export function newNode(q,{id,parentId=null,assignee,metadata={},createdBy='human',planned=false}){return {recipient:parentId?{kind:'request',requestId:parentId}:{kind:'human'},createdBy,planned,...(q.inputProtocol===1?{inbox:[],inputClaims:[]}:{}),id,parentId,requester:parentId?{kind:'agent',agentId:node(q.requestGraph,parentId).assignee,requestId:parentId}:{kind:'human'},assignee,metadata,runAgents:{},runIds:[],currentRunId:null,reportRunId:null,reportMode:!parentId&&q.reportMode===true,state:{kind:'active',review:[]},submissions:[],claims:[],replacements:[],invalidatedRuns:[],handling:[],declarations:[],decisions:[]};}
 export function applyGraph(data,q,event){
@@ -75,7 +75,7 @@ export function validateGraph(data,q){
   if(n.invalidatedRuns.some(id=>!n.runIds.includes(id)))throw Error('Invalid supersession owner');
   if(n.inbox){
    if(!Array.isArray(n.inbox)||!Array.isArray(n.inputClaims)||new Set(n.inbox.map(i=>i.id)).size!==n.inbox.length)throw Error('Invalid inbox');
-   for(const i of n.inbox){if(typeof i.id!=='string'||typeof i.text!=='string'||!['request','supplement','result'].includes(i.kind)||!Array.isArray(i.attempts)||i.attempts.some(id=>!n.runIds.includes(id)))throw Error('Invalid inbox input');if(i.handledBy){const r=data.runs.find(r=>r.id===i.handledBy)?.runModel;if(!r||r.state.kind!=='ended'||r.state.outcome!=='normal'||!n.inputClaims.some(c=>c.runId===i.handledBy&&c.ids.includes(i.id)))throw Error('Input handling lacks evidence');}}
+   for(const i of n.inbox){if(typeof i.id!=='string'||typeof i.text!=='string'||!['request','supplement','result'].includes(i.kind)||!Array.isArray(i.attempts)||i.attempts.some(id=>!n.runIds.includes(id)))throw Error('Invalid inbox input');if(i.handledBy){const record=data.runs.find(r=>r.id===i.handledBy),r=record?.runModel,automatic=n.parentId&&!g.nodes.some(c=>c.parentId===n.id)&&record?.agentId===n.runAgents[i.handledBy]&&record?.workId===n.id&&i.attempts.includes(i.handledBy)&&!i.result&&ordinaryReply(r&&{...r,responseMode:record.responseMode});if(!automatic&&(!r||r.state.kind!=='ended'||r.state.outcome!=='normal'||!n.inputClaims.some(c=>c.runId===i.handledBy&&c.ids.includes(i.id))))throw Error('Input handling lacks evidence');}}
    for(const c of n.inputClaims){const op=g.operations.find(o=>o.id===c.operationId);let payload;try{payload=JSON.parse(op?.payload);}catch{}if(!n.runIds.includes(c.runId)||!Array.isArray(c.ids)||c.ids.some(id=>!n.inbox.some(i=>i.id===id&&i.attempts.includes(c.runId)))||payload?.runId!==c.runId||payload?.requestId!==n.id||!['respond','finish'].includes(payload?.type)||JSON.stringify(payload.inputs)!==JSON.stringify(c.ids))throw Error('Invalid input claim');}
   }
   for(const d of n.declarations)if(!n.runIds.includes(d.runId))throw Error('Invalid declaration owner');
