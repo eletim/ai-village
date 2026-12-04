@@ -1,0 +1,28 @@
+Ordinary workshop replies (startup contract 4)
+
+New workshop runtimes install a short ordinary-work contract. A delegated,
+non-leader leaf on inputProtocol 1 receives its full assigned task/supplements,
+attachments/travel constraints and current full Project policy. It receives no
+village envelope, IDs to select, completion classification or procedure request.
+Unavailable policy/material blocks dispatch. Existing installed contracts 2/3
+are preserved; changing a prompt file does not migrate an existing session.
+
+Runtimes with migration handovers, leaders, diagnostics, reports and direct root jobs retain the existing procedure
+path. A contract-4 runtime in these roles receives the original fixed procedure
+instructions with its usual envelope at dispatch. Role membership is checked
+again at the persistence boundary. Existing non-contract-4 runs are not reinterpreted.
+
+The dispatch record pins responseMode=ordinary-worker. The existing input hash,
+native input/turn evidence and terminal fact acknowledge only the exact inputs
+assigned to that run. Later supplements stay pending for the next native turn;
+this does not introduce workshop same-turn steering. Unknown transport acceptance
+is never resent. Failure/interruption is a returned execution fact, not achievement.
+Normal replies (including questions) are submitted results, not accepted work.
+The existing child-to-parent result ID/version inbox path delivers them to the
+owning parent; the leader decides acceptance or follows up on the same work.
+Restart/re-observation reuses the same submission and result delivery IDs.
+
+No new scheduler, delivery ledger, ready authority or alternate transport exists.
+The input/terminal receipt remains canonical; handledBy is its existing projection.
+Project policy remains data, not additional permission. Independent acceptance,
+latest-result/version, late-input, ownership and permission guards still apply.
