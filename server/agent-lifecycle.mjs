@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {executionBoundary} from './runtime-events.mjs';
 import {agentView} from './state/projection.ts';
 import {deriveAgent,transitionAgent} from './state/agent.ts';
@@ -16,6 +17,18 @@ export function runtimeObservation({process,activity}){
 // Source references are non-enumerable: no payload/history copy or durable schema.
 const identity=a=>JSON.stringify([a.workspaceId,a.tabId,a.sessionName]);
 export const observationMaxAge=300000;
+const stopIdentity=a=>createHash('sha256').update(JSON.stringify([identity(a),a.connection,a.ownedProcesses,a.runtimeUpgrade?.operationId,a.launchReceipt])).digest('hex');
+// A stop is a different observation boundary from a native stream read. Bind
+// its current ownership recheck to this runtime; never rehabilitate old receipts.
+export function recordStopObservation(a,verification,at=new Date().toISOString()){
+ a.processVerification={...verification,stopObservation:{identity:stopIdentity(a),at}};
+ a.terminatedAt=at;
+ agentChange(a,{type:'observe',actor:'program',observation:{connected:true,process:'absent',activity:'unknown',canSteer:false}});
+}
+export function currentStopObservation(a){
+ const p=a.processVerification?.stopObservation,o=a.agentModel?.observation;
+ return !!p&&a.agentModel?.intent==='stop'&&o?.connected&&o.process==='absent'&&a.processVerification.remainingOwned===0&&a.ownedProcesses?.length>0&&p.identity===stopIdentity(a)&&p.at===a.terminatedAt&&Number.isFinite(Date.parse(p.at))&&(!a.executionObservation||a.executionObservation.at<=Date.parse(p.at));
+}
 export function assertObservationHost(host,generation,current,observationGeneration=host?.observationGeneration){
  if(host&&(current!==host||host.generation!==generation||host.observationGeneration!==observationGeneration||host.closed||!host.ready))throw Error('Observation generation changed');
 }
@@ -37,7 +50,7 @@ export function currentExecution(a,{host=a.executionObservation?.host,snapshot,s
  return p;
 }
 export function observedAgent(a){
- if(!a.executionObservation||currentExecution(a))return a.agentModel;
+ if(currentStopObservation(a)||!a.executionObservation||currentExecution(a))return a.agentModel;
  return {...a.agentModel,observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false,inputPending:a.agentModel?.observation?.inputPending}};
 }
 export function steeringOwner(a,runs){
