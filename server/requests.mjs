@@ -83,6 +83,22 @@ export class RequestFlow {
   if(w.inbox&&['retry','continuation'].includes(origin)){for(const i of w.inbox.filter(i=>!i.handledBy&&!i.retiredBy))i.attempts.push(r.id);}
   return r;
  }
+ ordinaryWorker(r,a=this.d.agent(r.agentId)){
+  if(a.runtimeMigrations?.length||a.inputEnvelope?.mode!=='startup-v2'||a.inputEnvelope.contract!==4||a.location!=='workshop'||r.phase==='report'||r.conversationId||!r.humanRequestId||isDiagnosticRun(this.d,r))return false;
+  const q=this.root(r.humanRequestId),w=this.work(q,r.workId),parent=q.requestGraph.nodes.find(n=>n.id===w.parentId);
+  return q.inputProtocol===1&&!!parent&&w.assignee===a.id&&w.runAgents[r.id]===a.id&&!q.requestGraph.nodes.some(n=>n.parentId===w.id)&&!this.d.data.projects.some(p=>!p.deletedAt&&p.leaderAgentId===a.id);
+ }
+ workerPrompt(r,guide){
+  const q=this.root(r.humanRequestId),w=this.work(q,r.workId);
+  const inputs=this.inputs(q.id,w.id).filter(i=>i.attempts.includes(r.id));
+  if(inputs.some(i=>i.textSourceUnavailable||i.result||i.diagnostic))throw Error('工房への入力資料を確定できません');
+  // Full delivered text, no IDs/claims/truncated handover. The transport fingerprint owns correlation.
+  return [this.d.rules.dynamic(r),guide?.available?'作業方針（操作許可を追加するものではありません）:\n'+guide.content:'',
+   '依頼:\n'+(w.metadata.instruction||q.instruction),
+   ...inputs.filter(i=>i.text!==(w.metadata.instruction||q.instruction)).map(i=>'追加の依頼:\n'+i.text),
+   r.origin==='inbox'||r.origin==='continuation'?'同じ作業の続きです。既存成果と実行済み操作を保ち、必要な差分だけ対応してください。':'',
+   '作業後は結果を普通に返答してください。質問や未達事項も文章で伝えてください。受付や完了を申告する管理操作は不要です。'].filter(Boolean).join('\n\n');
+ }
  context(r){
   if(r.conversationId)return this.d.conversations.context(r);
   const q=this.root(r.humanRequestId),w=this.work(q,r.workId);
