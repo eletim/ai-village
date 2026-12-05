@@ -12,12 +12,12 @@ let snapshot={},online=false,hasSnapshot=false,model=villageModel({},false),sele
 function readHash(){try{const hash=decodeURIComponent(location.hash.slice(1));selection=hash.startsWith('resident-')?{resident:hash.slice(9),place:null}:hash.startsWith('place-')?{place:hash.slice(6),resident:null}:{place:null,resident:null};}catch{selection={place:null,resident:null};}}
 readHash();
 function stateLabel(r){return r.label+(r.attention?' · 要確認':'');}
-function residentButton(r){return `<button class="villager" data-resident="${esc(r.id)}" data-status="${esc(r.status)}" data-attention="${r.attention}" aria-pressed="${selection.resident===r.id}" title="${esc([r.name,r.role,r.project,stateLabel(r)].join(' · '))}"><span class="villager-portrait" aria-hidden="true"><i></i></span><span><b>${esc(r.name)}</b>${leaderMarker(r.leader)}<small>${compactStatus(stateLabel(r),!r.attention)}</small></span></button>`;}
+function residentButton(r){return `<button class="villager" data-resident="${esc(r.id)}" data-status="${esc(r.status)}" data-answer-complete="${r.source.answerComplete===true}" data-attention="${r.attention}" aria-pressed="${selection.resident===r.id}" title="${esc([r.name,r.role,r.project,stateLabel(r)].join(' · '))}"><span class="villager-portrait" aria-hidden="true"><i></i></span><span><b>${esc(r.name)}</b>${leaderMarker(r.leader)}<small>${compactStatus(stateLabel(r),!r.attention)}</small></span></button>`;}
 function totals(c){return `${c.total}人 · 作業中 ${c.busy} · 要確認 ${c.attention} · 不明/接続不可 ${c.unknown}`;}
 function replace(selector,html){const el=$(selector);if(el.innerHTML!==html)el.innerHTML=html;}
 function render(){
  model=villageModel(snapshot,online);if(hasSnapshot)selection=reconcileSelection(model,selection);
- const key=JSON.stringify([model.places.map(p=>[p.id,p.name,p.workshop?.iconPattern,p.residents.map(r=>[r.id,r.name,r.role,r.project,r.status,r.attention,r.leader])]),model.suspendedProjects.map(p=>[p.id,p.name,p.residents.map(r=>[r.id,r.status,r.attention,snapshot.reviews?.[r.id]?.unreviewed])]),selection,online]);
+ const key=JSON.stringify([model.places.map(p=>[p.id,p.name,p.workshop?.iconPattern,p.residents.map(r=>[r.id,r.name,r.role,r.project,r.status,r.attention,r.source.answerComplete,r.leader])]),model.suspendedProjects.map(p=>[p.id,p.name,p.residents.map(r=>[r.id,r.status,r.attention,r.source.answerComplete,snapshot.reviews?.[r.id]?.unreviewed])]),selection,online]);
  if(key===signature)return;signature=key;
  const focusArea=document.activeElement?.closest('.village-notice')?'.village-notice':'#village-lots';
  const focused=document.activeElement?.closest('[data-resident],[data-place],[data-paused-project]'),focusKey=focused?.dataset.resident?['resident',focused.dataset.resident]:focused?.dataset.place?['place',focused.dataset.place]:focused?.dataset.pausedProject?['paused-project',focused.dataset.pausedProject]:null;

@@ -1,0 +1,6 @@
+import {test,expect,notifySnapshot} from './helpers/change-events.js';
+for(const width of [1440,390])test('map completion and wait precedence '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:900});const a={id:'a',name:'秘書',location:'mayor',state:'idle',connection:{},answerComplete:false},state={agents:[a],projects:[],workshops:[],runs:[{id:'r',agentId:'a',state:'completed',createdAt:'2026-12-05T05:00:00Z'}],reviews:{},notification:{enabled:false}};
+ await page.route('**/api/**',r=>r.fulfill({json:state}));await page.goto('/');const icon=page.locator('.villager[data-resident=a]').first();const colour=()=>icon.locator('.villager-portrait').evaluate(n=>getComputedStyle(n,'::after').backgroundColor);
+ await expect.poll(colour).toBe('rgb(146, 146, 146)');a.replyWait={automatic:true,pending:true};a.answerComplete=true;await notifySnapshot(page);await expect.poll(colour).toBe('rgb(34, 197, 94)');await page.screenshot({path:info.outputPath('map-unread.png')});a.answerComplete=false;await notifySnapshot(page);await expect.poll(colour).toBe('rgb(168, 207, 179)');delete a.replyWait;await notifySnapshot(page);await expect.poll(colour).toBe('rgb(146, 146, 146)');await page.reload();await expect.poll(colour).toBe('rgb(146, 146, 146)');
+});
