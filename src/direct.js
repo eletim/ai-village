@@ -28,7 +28,7 @@ import {autogrowInput} from './autogrow-input.js';
 import {linkedText} from './linked-text.js';
 import {attachmentComposer,attachmentHTML} from './attachments.js';
 import {chatScroll} from './chat-scroll.js';
-import {isHumanInput,isVisibleAnswer,exchangeLabel,chatBodyHTML,entryIdentity} from './run-groups.js';
+import {isHumanInput,isVisibleAnswer,exchangeLabel,chatBodyHTML,entryIdentity,latestCompletedOutput} from './run-groups.js';
 import {travelComposer} from './travel-composer.js';
 import {travelSummary,sameTravelContexts} from './travel-context.js';
 import {PAGE_SIZE,isSuspended,placeOf,orderedAgents,orderedProjectAgents,orderedProjects,boardLayout} from './board-state.js';
@@ -167,7 +167,7 @@ document.addEventListener('click',e=>{
  const d=e.target.closest?.('summary')?.parentElement;if(!(d instanceof HTMLDetailsElement)||d.open)return;
  for(const n of d.querySelectorAll('[data-deferred-body][data-failed]')){deferredBodies.delete(n.dataset.deferredBody);delete n.dataset.failed;n.textContent='読み込み中…';}
 },true);
-function entryHTML(a,source,divider){
+function entryHTML(a,source,divider,latestOutput){
  const {r,stubs}=withDeferredBodies(a,source);
  if(r.inputReceipt){
   const actor=r.inputSource?.actor,internal=actor==='program'||actor==='agent';
@@ -190,7 +190,7 @@ function entryHTML(a,source,divider){
  const showAnswer=published||isVisibleAnswer(r);
  const preview=visiblePreview(a,r,previewViewId()===previewAgent?previewAgent:'');
  const previewHTML=preview?'<section class="secretary-preview"><h3>'+esc(preview.label)+'</h3>'+preview.messages.map(m=>'<div data-preview-message="'+esc(JSON.stringify([r.sessionId,r.turnId,m.id,m.offset]))+'" data-phase="'+m.phase+'">'+reportHTML(m.text)+'</div>').join('')+'</section>':'';
- const response=preview?'<div class="message assistant">'+previewHTML+'</div>':r.output||r.finalOutput||stubs.output?'<div class="message assistant">'+chatBodyHTML(r,'output',stubs.output||responseHTML({...r,collapsedHistory:false},{finalLabel}),!showAnswer,r.displayMode==='progress'?'途中経過':r.finalOutput||(stubs.output&&r.bodyDeferred.output.final)?finalLabel:'途中経過')+timeHTML(r.completedAt)+'</div>':'';
+ const response=preview?'<div class="message assistant">'+previewHTML+'</div>':r.output||r.finalOutput||stubs.output?'<div class="message assistant">'+chatBodyHTML(r,'output',stubs.output||responseHTML({...r,collapsedHistory:false},{finalLabel}),!showAnswer,r.displayMode==='progress'?'途中経過':r.finalOutput||(stubs.output&&r.bodyDeferred.output.final)?finalLabel:'途中経過',entryIdentity(source)===latestOutput)+timeHTML(r.completedAt)+'</div>':'';
  const normal=!r.error&&!r.errorCode&&!r.attachmentError&&!r.needsReview&&!requestRootState(state.requests?.find(q=>q.id===r.humanRequestId))?.review?.length;
  return `${divider(r.createdAt||r.completedAt)}<div class="run" data-entry="${esc(JSON.stringify([r.external?'native':'run',r.external?(r.sessionId||r.agentSessionId||''):'',r.id]))}">${input}${response}${answerJobsHTML(r)}${r.conversationId?conversationTurnHTML(r):`<p class="run-status">${compactStatusPair(r.queueCancelledAt?'送信取消済み':r.reportStatus||labels[r.state]||r.state,r.conversationId?'':request?.purposeStatus?request.purposeStatus.label:r.humanRequestId?({active:'依頼継続中',finalizing:'最終報告の完了待ち',completed:'依頼全体完了',cancelled:'依頼キャンセル'})[state.requests?.find(q=>q.id===r.humanRequestId)?.status]||'依頼照合中':'達成状況: 未判定',normal,r.external?'PurpleMuxからの入力 · ':r.origin==='result'?'子作業結果の配送 · ':r.origin==='steering'?'実行中への補足 · ':'')} ${esc(r.errorCode||'')} ${esc(r.attachmentError||r.error||'')} ${r.notification?' · 通知: '+esc(r.notification.status)+(r.notification.reason?' / '+esc(r.notification.reason):''):''}</p>`}${canCancelQueued(r)?`<button type="button" data-cancel-queued="${esc(r.id)}" data-queue-agent="${esc(a.id)}">送信待ちを取り消す</button>`:''}${waiting?`<p class="request-waiting">${esc(waiting)}</p>`:''}${r.queueCancelledAt?'':recoveryHTML(r)}</div>`;
 }
@@ -198,8 +198,8 @@ function runHTML(a){
  const page=state.conversations?.[a.id];
  // Just-focused but not yet synced: say so, rather than showing bodiless controls as if they were the full thread.
  if(state.conversations&&!page&&focusIds.has(a.id))return '<p>会話を読み込み中…</p>';
- const entries=page?.entries||agentEntries(state,a),divider=dateDividers(),localHTML=localMessageHTML(a.id);
- return (historyErrors.has(a.id)?`<p role="alert" class="history-error">${esc(historyErrors.get(a.id))}</p>`:'')+(page?.hasMore?`<button type="button" data-load-history="${esc(a.id)}" ${historyLoading.has(a.id)?'disabled':''}>${historyLoading.has(a.id)?'読込中…':'古い会話を読み込む'}</button>`:'')+latestAnswerStatuses(entries).map(r=>entryHTML(a,r,divider)).join('')+(localHTML?divider(outbox.get(a.id)?.createdAt)+localHTML:'')+divider.trailingToday();
+ const entries=page?.entries||agentEntries(state,a),divider=dateDividers(),localHTML=localMessageHTML(a.id),latestOutput=latestCompletedOutput(entries);
+ return (historyErrors.has(a.id)?`<p role="alert" class="history-error">${esc(historyErrors.get(a.id))}</p>`:'')+(page?.hasMore?`<button type="button" data-load-history="${esc(a.id)}" ${historyLoading.has(a.id)?'disabled':''}>${historyLoading.has(a.id)?'読込中…':'古い会話を読み込む'}</button>`:'')+latestAnswerStatuses(entries).map(r=>entryHTML(a,r,divider,latestOutput&&entryIdentity(latestOutput))).join('')+(localHTML?divider(outbox.get(a.id)?.createdAt)+localHTML:'')+divider.trailingToday();
 }
 function localMessageHTML(id){
  const m=outbox.get(id);if(!m||matchingRun(state,id,m.requestId))return '';

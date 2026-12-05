@@ -16,11 +16,14 @@ export function exchangeLabel(entry,state){
  return originLabel[entry.origin]||'途中経過';
 }
 // The chat shell is always visible. Only its body is a disclosure.
-export function chatBodyHTML(entry,side,body,fold,label='途中経過'){
+export function chatBodyHTML(entry,side,body,fold,label='途中経過',defaultOpen=false){
  if(!fold)return body;
  if(!body)return `<span class="chat-placeholder">…（${esc(label)}）</span>`;
- return `<details class="chat-body" data-disclosure="${esc('chat:'+entry.id+':'+side)}"><summary>…（${esc(label)}）</summary>${body}</details>`;
+ return `<details class="chat-body"${defaultOpen?' open data-default-open="true"':''} data-disclosure="${esc('chat:'+entry.id+':'+side)}"><summary>…（${esc(label)}）</summary>${body}</details>`;
 }
 
 // Input provenance does not decide whether a secretary's completed reply is public.
 export const isVisibleAnswer=r=>!r.hiddenCompletion&&!r.collapsedHistory&&(r.conversationId?r.conversationAnswer===true&&r.displayMode!=='progress':isHumanInput(r)&&!!(r.finalOutput||(r.origin==null&&r.state==='completed')));
+
+// Display only: a completed reply does not imply that its task succeeded.
+export const latestCompletedOutput=entries=>entries.findLast(r=>r.state==='completed'&&!r.hiddenCompletion&&!r.collapsedHistory&&!r.hideEntry&&!r.inputReceipt&&(r.finalOutput||r.output||r.bodyDeferred?.output));
