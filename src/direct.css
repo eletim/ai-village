@@ -194,5 +194,5 @@ footer{font-variant-numeric:tabular-nums}
 /* Reply waiting is a derived colour only; role shapes and runtime colours stay intact. */
 [data-state=idle]{--state-color:#929292}
 [data-state=reply_wait]{--state-color:#a8cfb3}
-.agent-dot[data-state=completed]:not([data-attention=true]),.agent-panel[data-state=completed]:not([data-attention=true]){--state-color:#929292}
+.agent-dot[data-state=completed]:not([data-attention=true]),.agent-panel[data-state=completed]:not([data-attention=true]){--state-color:#27834a}
 .direct-send-confirm{width:min(420px,calc(100vw - 32px));box-sizing:border-box}.direct-send-confirm p{overflow-wrap:anywhere}.direct-send-confirm form>div{display:flex;justify-content:flex-end;gap:12px}
