@@ -29,7 +29,7 @@ test('finish rejects partial child while ordinary reply may wait without respond
  const {f,s,parent}=await setup(t);await assert.rejects(s.secretaryCommands.finish(parent.id),/scope-dependencies-unresolved/);await f.complete(parent);
  const w=s.flow.work(s.flow.root(parent.humanRequestId),parent.workId);assert.equal(w.state.kind,'active');assert.equal(w.inputClaims.length,0);assert(w.inbox.every(i=>i.handledBy));
 });
-test('secretary receives progress and final once; normal reply needs no purpose decision and does not infer achievement',async t=>{
+test('secretary suppresses child-wait progress and receives final once; normal reply needs no purpose decision and does not infer achievement',async t=>{
  const f=await fixture(t),s=f.service;
  const p=await s.putProject({requestId:randomUUID(),name:'new contract'});
  for(const a of f.agents){a.projectId=p.id;a.inputEnvelope={mode:'startup-v2',contract:5,hash:inputHash(s.startupInstructions({inputEnvelope:{contract:5}}))};}
@@ -38,7 +38,7 @@ test('secretary receives progress and final once; normal reply needs no purpose 
  const receipt=await s.secretaryCommands.order(human.id,'create test files');await f.complete(human);await s.tick();
  const q=s.flow.root(receipt.humanRequestId),leader=s.flow.run(q.requestGraph.nodes[0].currentRunId);await f.submit(leader);
  const child=await f.delegate(leader,f.agents[3]);await f.complete(leader);const c=s.conversations.record(human.conversationId);
- const progress=s.flow.run(c.deliveries.find(e=>e.kind==='progress').runId);await f.submit(progress);await f.complete(progress);
+ assert.equal(c.deliveries.filter(e=>e.kind==='progress').length,0);
  const worker=s.flow.run(child.currentRunId);await f.submit(worker);await f.complete(worker);
  const reviewer=s.flow.run(q.requestGraph.nodes[0].currentRunId);await f.submit(reviewer);await s.secretaryCommands.finish(reviewer.id);await f.complete(reviewer);
  const event=c.deliveries.find(e=>e.kind==='result'),reply=s.flow.run(event.runId);assert.equal(event.secretaryContract,5);assert(!reply.requiresPurposeDecision);await f.submit(reply);

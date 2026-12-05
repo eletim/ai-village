@@ -1,3 +1,4 @@
+import {ordinaryReplyDeliverable} from './reply-wait.mjs';
 import {ownsResponse} from './run-lifecycle.mjs';
 import {diagnosticReports} from './diagnostic-reports.mjs';
 import {diagnosticRegistration} from './diagnostic-purpose.mjs';
@@ -363,7 +364,7 @@ export class Conversations {
   for(const e of diagnosticReports(this.d,q,w))this.deliver(c,q,'report:'+e.id,'important-change',e);
   const current=this.d.flow.run(w.currentRunId);
   if(current&&['failed','interrupted','terminated'].includes(runState(current))&&w.state.kind==='active')this.deliver(c,q,'attention:'+current.id,'attention',{runId:current.id,outcome:runState(current),reason:current.error||current.runModel.state.reason||'確認が必要です',text:'仕事は正常に完了していません。受付不明の操作を自動再送せず状況を確認してください。'});
-  if(w.replyContract===5&&w.state.kind==='active'&&s?.outcome==='normal'){const r=this.d.flow.run(s.runId);this.deliver(c,q,'reply:'+q.id+':'+s.id,'progress',{runId:r.id,output:r.output||'',outcome:'normal'});}
+  if(w.replyContract===5&&w.state.kind==='active'&&s?.outcome==='normal'&&ordinaryReplyDeliverable(this.d.data,q,w,this.d.flow.run(s.runId))){const r=this.d.flow.run(s.runId);this.deliver(c,q,'reply:'+q.id+':'+s.id,'progress',{runId:r.id,output:r.output||'',outcome:'normal'});}
   if(w.state.kind==='submitted'&&s){
    const r=this.d.flow.run(s.runId);
    this.deliver(c,q,'result:'+q.id+':'+s.id,'result',{resultId:s.id,version:s.version,runId:r.id,output:r.output||'',outcome:'normal'});
