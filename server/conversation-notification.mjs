@@ -20,12 +20,17 @@ export function conversationNotification(data,r,{presentAt,now=Date.now()}={}){
  if(data.runs?.some(x=>x.conversationId===r.conversationId&&x.conversationSource?.kind==='human'&&!x.queueCancelledAt&&x.conversationSequence>r.conversationSequence&&Date.parse(x.createdAt)<=completedAt(r)))return {notify:false,reason:'human-input-before-answer-ended'};
  const watching=Number.isFinite(presentAt)&&now-presentAt>=0&&now-presentAt<=HUMAN_PRESENCE_TTL_MS;
  const quickAfter=at=>{const elapsed=completedAt(r)-at;return Number.isFinite(elapsed)&&elapsed>=0&&elapsed<=HUMAN_PRESENT_WINDOW_MS;};
+ // A returned answer is not an adoption decision. Legacy result deliveries may
+ // still require accept for work state, but that alone must not hide the reply.
+ // Explicit progress and further dispatch remain non-notifying; no text inference.
+ const delivery=deliveryOf(c,r),actions=operationsOf(c,r);
+ const returnedReply=delivery?.kind==='result'&&!delivery.decisionRecovery&&r.conversationDisplay?.mode!=='progress'&&!actions.some(a=>WORK_DISPATCH_ACTIONS.includes(a))&&!(c?.purposeDecisions||[]).some(d=>d.actorRunId===r.id&&['continue','resume'].includes(d.kind));
+ if(returnedReply)return {notify:true,reason:'work-result-reply'};
  if(conversationDisplayMode(data,r)==='progress')return {notify:false,reason:purposeDecisionRequired(data,r)?'purpose-decision-progress':r.conversationDisplay?.mode==='progress'?'explicit-conversation-progress':'purpose-continuation-progress'};
  // An explicit reply from the secretary keeps its documented meaning: normal display and notification.
  if(r.conversationDisplay?.mode==='reply')return {notify:true,reason:'explicit-conversation-reply'};
  // Failure explanations and state changes are important reports to the human, except the
  // answer to the human's own closure while they are still looking at the village.
- const delivery=deliveryOf(c,r);
  if(REPORT_DELIVERY_KINDS.includes(delivery?.kind)){
   // The human just closed it in the village UI (human-only route); the answer within 3 minutes
   // of that action is theirs to read there. Timed from the action, not from presence.
