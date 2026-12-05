@@ -198,11 +198,11 @@ export class RequestFlow {
   await this.d.save();return structuredClone(w.inbox.find(i=>i.id===input.id));
  }));}
  schedulable(r){
-  if(!r.humanRequestId)return true;const a=this.d.agent(r.agentId);if(a.location==='mayor'||!this.root(r.humanRequestId).inputProtocol)return true;
+  if(!r.humanRequestId)return true;if(this.work(this.root(r.humanRequestId),r.workId).assignee!==r.agentId)return false;const a=this.d.agent(r.agentId);if(a.location==='mayor'||!this.root(r.humanRequestId).inputProtocol)return true;
   // Conversation roots coordinate multiple jobs. Their unfinished graph is not
   // an execution lock; native receipt/idle checks still serialize every turn.
   // Ordinary workshop assignments retain exclusive ownership.
-  const owners=this.requests.filter(q=>requestStatus(q)==='active').flatMap(q=>q.requestGraph.nodes.filter(n=>n.assignee===a.id&&!n.planned&&n.state.kind==='active'&&!(q.conversationId&&!n.parentId&&n.recipient?.kind==='conversation'&&n.recipient.conversationId===q.conversationId)).map(n=>({n,at:this.run(n.runIds[0])?.createdAt||q.createdAt})));
+  const owners=this.requests.filter(q=>requestStatus(q)==='active').flatMap(q=>q.requestGraph.nodes.filter(n=>n.assignee===a.id&&!n.planned&&this.run(n.currentRunId)?.agentId===n.assignee&&n.state.kind==='active'&&!(q.conversationId&&!n.parentId&&n.recipient?.kind==='conversation'&&n.recipient.conversationId===q.conversationId)).map(n=>({n,at:this.run(n.runIds[0])?.createdAt||q.createdAt})));
   owners.sort((a,b)=>a.at.localeCompare(b.at));return !owners.length||owners[0].n.id===r.workId;
  }
  async dispatchQueued(r){

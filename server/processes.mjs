@@ -111,3 +111,9 @@ for r in owned:
  raise RuntimeError('recorded PID still exists or has been reused')
 print(json.dumps({'absent':True,'checked':len(owned)}))
 `;
+
+// Read only: never freeze or close a newly reused pane before checking generation.
+export const verifyPaneOwnerScript = common + `
+owned=json.loads(sys.argv[2]);pid=pane(sys.argv[1]);current=info(pid)
+print(json.dumps({'matches':bool(current and any(v['pid']==pid and v['start']==current['start'] for v in owned))}))
+`;

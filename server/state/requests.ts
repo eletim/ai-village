@@ -162,6 +162,8 @@ export type Event=
  | {type:'respond'|'finish';actor:'agent';requestId:string;runId:string;operationId:string;results:Response[];inputs?:string[];at:number}
  | {type:'supplement';actor:Actor;requestId:string;input:InboxItem}
  | {type:'reconcile-observation';actor:'program';requestId:string;runId:string;operationId:string}
+ | {type:'transfer';actor:'program';requestId:string;agentId:string;operationId:string}
+ | {type:'end-monitor';actor:'program';requestId:string;reason:string}
  | {type:'handover';actor:'program';requestId:string;agentId:string;operationId:string}
  | {type:'assign';actor:'human';requestId:string;agentId:string}
  | {type:'review';actor:'program';requestId:string;reason:string}
@@ -169,7 +171,7 @@ export type Event=
  | {type:'complete';actor:'human';requestId:string;reason:string}
  | {type:'observe';actor:'program'};
 export function transitionGraph(source:Graph,e:Event,runs:Evidence):Result<Graph>{
- const authorities:Record<Event['type'],Actor[]>={'reconcile-observation':['program'],add:['agent','human'],'deliver-conversation':['program'],'deliver-human':['program'],'plan-assign':['human','agent'],'discard-plan':['human','agent'],supplement:['human','agent','program'],attempt:['agent','human','program'],respond:['agent'],finish:['agent'],review:['program'],withdraw:['human','agent'],complete:['human'],observe:['program'],assign:['human'],handover:['program']};
+ const authorities:Record<Event['type'],Actor[]>={'reconcile-observation':['program'],add:['agent','human'],'deliver-conversation':['program'],'deliver-human':['program'],'plan-assign':['human','agent'],'discard-plan':['human','agent'],supplement:['human','agent','program'],attempt:['agent','human','program'],respond:['agent'],finish:['agent'],review:['program'],withdraw:['human','agent'],complete:['human'],observe:['program'],assign:['human'],handover:['program'],transfer:['program'],'end-monitor':['program']};
  if(!authorities[e.type]?.includes(e.actor))return reject('actor-forbidden');
  let g=structuredClone(source);
  if(e.type==='observe')return accept(reconcileGraph(g,runs));
@@ -180,9 +182,9 @@ export function transitionGraph(source:Graph,e:Event,runs:Evidence):Result<Graph
   g.nodes.push(n);return accept(g);
  }
  const n=node(g,e.requestId);if(!n)return reject('request-missing');
- if(e.type==='withdraw'){
+ if(e.type==='withdraw'||e.type==='end-monitor'){
   if(!['active','submitted'].includes(n.state.kind))return reject('request-terminal');
-  if(e.actor==='agent'){
+  if(e.type==='withdraw'&&e.actor==='agent'){
    const parent=n.parentId?node(g,n.parentId):undefined,r=parent?current(parent,runs):undefined;
    const ownsChild=parent&&r&&parent.id===e.parentWorkId&&parent.state.kind==='active'&&r?.id===e.actorRunId&&r.state.kind==='running'&&correlated(r)&&!r.supersededBy;
    const ownsRoot=!n.parentId&&n.recipient.kind==='conversation'&&n.recipient.conversationId===e.conversationId;
@@ -255,9 +257,10 @@ export function transitionGraph(source:Graph,e:Event,runs:Evidence):Result<Graph
   if(e.type==='finish')n.declarations.push({id:e.operationId,runId:r.id,at:e.at,...(n.currentRunId!==r.id||r.supersededBy?{invalidated:'not-current-at-declaration'}:{})});
   g.operations.push({id:e.operationId,payload});return accept(reconcileGraph(g,runs));
  }
- if(n.state.kind!=='active'&&!(n.state.kind==='completed'&&n.state.by!=='human'&&e.type==='attempt'&&e.resolveContinuationRunId)&&!(n.state.kind==='submitted'&&(e.type==='attempt'||e.type==='assign'||e.type==='handover'||e.type==='complete')))return reject('request-terminal');
+ if(n.state.kind!=='active'&&!(n.state.kind==='completed'&&n.state.by!=='human'&&e.type==='attempt'&&e.resolveContinuationRunId)&&!(n.state.kind==='submitted'&&(e.type==='attempt'||e.type==='assign'||e.type==='handover'||e.type==='transfer'||e.type==='complete')))return reject('request-terminal');
  switch(e.type){
   case 'handover':{if(!e.agentId||!current(n,runs)||!isTerminal(current(n,runs)!)||n.parentId||n.planned)return reject('handover-requires-terminal-root');n.assignee=e.agentId;n.decisions.push({actor:'program',reason:'handover:'+e.operationId+':'+e.agentId});return accept(g);}
+  case 'transfer':{if(!e.agentId||n.planned||!current(n,runs)||!isTerminal(current(n,runs)!))return reject('transfer-requires-terminal-attempt');n.assignee=e.agentId;n.decisions.push({actor:'program',reason:'transfer:'+e.operationId+':'+e.agentId});return accept(g);}
   case 'assign':{if(!e.agentId||!current(n,runs)||!isTerminal(current(n,runs)!))return reject('assignment-requires-terminal-attempt');n.assignee=e.agentId;n.decisions.push({actor:'human',reason:'assigned:'+e.agentId});return accept(g);}
   case 'attempt':{
    const r=runs.find(x=>x.run.id===e.runId&&x.ownerId===n.id&&x.agentId===n.assignee)?.run;
