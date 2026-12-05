@@ -1,3 +1,4 @@
+import {directSendConfirmation} from './direct-send-confirm.js';
 import {visiblePreview} from './secretary-preview.js';
 import {conversationAlertHTML,answerJobsHTML,conversationTurnHTML,latestAnswerStatuses} from './conversation-status.js';
 import {isProjectLeader,leaderMarker} from './leader-marker.js';
@@ -27,7 +28,7 @@ import {autogrowInput} from './autogrow-input.js';
 import {linkedText} from './linked-text.js';
 import {attachmentComposer,attachmentHTML} from './attachments.js';
 import {chatScroll} from './chat-scroll.js';
-import {isHumanInput,isVisibleAnswer,exchangeLabel,chatBodyHTML,entryIdentity} from './run-groups.js';
+import {isHumanInput,isVisibleAnswer,exchangeLabel,chatBodyHTML,entryIdentity,latestCompletedOutput} from './run-groups.js';
 import {travelComposer} from './travel-composer.js';
 import {travelSummary,sameTravelContexts} from './travel-context.js';
 import {PAGE_SIZE,isSuspended,placeOf,orderedAgents,orderedProjectAgents,orderedProjects,boardLayout} from './board-state.js';
@@ -166,7 +167,7 @@ document.addEventListener('click',e=>{
  const d=e.target.closest?.('summary')?.parentElement;if(!(d instanceof HTMLDetailsElement)||d.open)return;
  for(const n of d.querySelectorAll('[data-deferred-body][data-failed]')){deferredBodies.delete(n.dataset.deferredBody);delete n.dataset.failed;n.textContent='読み込み中…';}
 },true);
-function entryHTML(a,source,divider){
+function entryHTML(a,source,divider,latestOutput){
  const {r,stubs}=withDeferredBodies(a,source);
  if(r.inputReceipt){
   const actor=r.inputSource?.actor,internal=actor==='program'||actor==='agent';
@@ -189,7 +190,7 @@ function entryHTML(a,source,divider){
  const showAnswer=published||isVisibleAnswer(r);
  const preview=visiblePreview(a,r,previewViewId()===previewAgent?previewAgent:'');
  const previewHTML=preview?'<section class="secretary-preview"><h3>'+esc(preview.label)+'</h3>'+preview.messages.map(m=>'<div data-preview-message="'+esc(JSON.stringify([r.sessionId,r.turnId,m.id,m.offset]))+'" data-phase="'+m.phase+'">'+reportHTML(m.text)+'</div>').join('')+'</section>':'';
- const response=preview?'<div class="message assistant">'+previewHTML+'</div>':r.output||r.finalOutput||stubs.output?'<div class="message assistant">'+chatBodyHTML(r,'output',stubs.output||responseHTML({...r,collapsedHistory:false},{finalLabel}),!showAnswer,r.displayMode==='progress'?'途中経過':r.finalOutput||(stubs.output&&r.bodyDeferred.output.final)?finalLabel:'途中経過')+timeHTML(r.completedAt)+'</div>':'';
+ const response=preview?'<div class="message assistant">'+previewHTML+'</div>':r.output||r.finalOutput||stubs.output?'<div class="message assistant">'+chatBodyHTML(r,'output',stubs.output||responseHTML({...r,collapsedHistory:false},{finalLabel}),!showAnswer,r.displayMode==='progress'?'途中経過':r.finalOutput||(stubs.output&&r.bodyDeferred.output.final)?finalLabel:'途中経過',entryIdentity(source)===latestOutput)+timeHTML(r.completedAt)+'</div>':'';
  const normal=!r.error&&!r.errorCode&&!r.attachmentError&&!r.needsReview&&!requestRootState(state.requests?.find(q=>q.id===r.humanRequestId))?.review?.length;
  return `${divider(r.createdAt||r.completedAt)}<div class="run" data-entry="${esc(JSON.stringify([r.external?'native':'run',r.external?(r.sessionId||r.agentSessionId||''):'',r.id]))}">${input}${response}${answerJobsHTML(r)}${r.conversationId?conversationTurnHTML(r):`<p class="run-status">${compactStatusPair(r.queueCancelledAt?'送信取消済み':r.reportStatus||labels[r.state]||r.state,r.conversationId?'':request?.purposeStatus?request.purposeStatus.label:r.humanRequestId?({active:'依頼継続中',finalizing:'最終報告の完了待ち',completed:'依頼全体完了',cancelled:'依頼キャンセル'})[state.requests?.find(q=>q.id===r.humanRequestId)?.status]||'依頼照合中':'達成状況: 未判定',normal,r.external?'PurpleMuxからの入力 · ':r.origin==='result'?'子作業結果の配送 · ':r.origin==='steering'?'実行中への補足 · ':'')} ${esc(r.errorCode||'')} ${esc(r.attachmentError||r.error||'')} ${r.notification?' · 通知: '+esc(r.notification.status)+(r.notification.reason?' / '+esc(r.notification.reason):''):''}</p>`}${canCancelQueued(r)?`<button type="button" data-cancel-queued="${esc(r.id)}" data-queue-agent="${esc(a.id)}">送信待ちを取り消す</button>`:''}${waiting?`<p class="request-waiting">${esc(waiting)}</p>`:''}${r.queueCancelledAt?'':recoveryHTML(r)}</div>`;
 }
@@ -197,8 +198,8 @@ function runHTML(a){
  const page=state.conversations?.[a.id];
  // Just-focused but not yet synced: say so, rather than showing bodiless controls as if they were the full thread.
  if(state.conversations&&!page&&focusIds.has(a.id))return '<p>会話を読み込み中…</p>';
- const entries=page?.entries||agentEntries(state,a),divider=dateDividers(),localHTML=localMessageHTML(a.id);
- return (historyErrors.has(a.id)?`<p role="alert" class="history-error">${esc(historyErrors.get(a.id))}</p>`:'')+(page?.hasMore?`<button type="button" data-load-history="${esc(a.id)}" ${historyLoading.has(a.id)?'disabled':''}>${historyLoading.has(a.id)?'読込中…':'古い会話を読み込む'}</button>`:'')+latestAnswerStatuses(entries).map(r=>entryHTML(a,r,divider)).join('')+(localHTML?divider(outbox.get(a.id)?.createdAt)+localHTML:'')+divider.trailingToday();
+ const entries=page?.entries||agentEntries(state,a),divider=dateDividers(),localHTML=localMessageHTML(a.id),latestOutput=latestCompletedOutput(entries);
+ return (historyErrors.has(a.id)?`<p role="alert" class="history-error">${esc(historyErrors.get(a.id))}</p>`:'')+(page?.hasMore?`<button type="button" data-load-history="${esc(a.id)}" ${historyLoading.has(a.id)?'disabled':''}>${historyLoading.has(a.id)?'読込中…':'古い会話を読み込む'}</button>`:'')+latestAnswerStatuses(entries).map(r=>entryHTML(a,r,divider,latestOutput&&entryIdentity(latestOutput))).join('')+(localHTML?divider(outbox.get(a.id)?.createdAt)+localHTML:'')+divider.trailingToday();
 }
 function localMessageHTML(id){
  const m=outbox.get(id);if(!m||matchingRun(state,id,m.requestId))return '';
@@ -255,7 +256,7 @@ function renderBoard(){
    travelEditors.set(a.id,travelComposer(card.querySelector('.travel-slot'),travelDrafts.get(a.id)||[],value=>{travelDrafts.set(a.id,value);storeDrafts();}));
    fileEditors.set(a.id,attachmentComposer({host:card.querySelector('.travel-slot'),key:'agent:'+a.id,supported:()=>!!state?.capabilities?.attachments}));
    scrolls.set(a.id,chatScroll(card.querySelector('.runs'),{saved:positions.get(a.id),onSave:value=>{positions.set(a.id,value);storeDrafts();}}));
-   bindPromptInput(input,()=>{const button=input.form.querySelector('button');if(!button.disabled)input.form.requestSubmit(button);});
+   bindPromptInput(input,()=>{const button=input.form.querySelector('[type=submit]');if(!button.disabled)input.form.requestSubmit(button);});
    input.oninput=()=>{draftVersions.set(a.id,(draftVersions.get(a.id)||0)+1);drafts.set(a.id,input.value);storeDrafts();};
 
    cards.set(a.id,card);$('#agents').append(card);
@@ -302,9 +303,10 @@ function renderBoard(){
 
 
   if(state.capabilities?.requestInbox){
-   choice.hidden=false;const conversational=state.capabilities?.secretaryConversations&&a.location==='mayor'&&a.projectId;
+   const conversational=state.capabilities?.secretaryConversations&&a.location==='mayor'&&a.projectId;
    const selected=inputTargets.get(a.id)||choice.value||'';
    const options=(state.requests||[]).filter(q=>q.status==='active'&&!q.integrity).flatMap(q=>(q.requestGraph?.nodes||[]).filter(n=>n.assignee===a.id&&['active','submitted'].includes(n.state.kind)).map(n=>({value:q.id+':'+n.id,label:(n.metadata.instruction||q.instruction||'依頼').slice(0,50)})));
+   choice.hidden=!selected&&!options.length;choice.title='既存の仕事へ補足する場合だけ選択します';
    const unavailable=selected&&!options.some(x=>x.value===selected);
    const html=(conversational?'<option value="">秘書との会話</option>':'<option value="">新しい依頼</option>')+(unavailable?`<option value="${esc(selected)}" disabled>補足先は終了済み・選び直してください</option>`:'')+options.map(x=>`<option value="${esc(x.value)}">補足：${esc(x.label)}</option>`).join('');
    if(choice.innerHTML!==html){choice.innerHTML=html;choice.value=selected;}
@@ -319,8 +321,8 @@ function renderBoard(){
   card.querySelector('[data-reconcile]').disabled=navigator.onLine===false;
   card.querySelector('[data-reconcile]').hidden=!pending.has(a.id)||card.dataset.pending==='true';
   const sendLabel=send.form.dataset.sending==='true'?'送信中…':pending.has(a.id)?'送信結果を確認中':supplement?'補足を送信':state.capabilities?.secretaryConversations&&a.location==='mayor'&&a.projectId?'会話を送信':!state.capabilities?.requestInbox&&a.canSteer?'実行中に補足':a.canQueue&&!a.canSend?'待機キューへ':'送信';
-  send.innerHTML=sendLabel==='送信'?actionSVG('send'):esc(sendLabel);
-  send.classList.toggle('icon-send',sendLabel==='送信');send.setAttribute('aria-label',sendLabel);
+  send.innerHTML=actionSVG('send');
+  send.classList.add('icon-send');send.setAttribute('aria-busy',String(send.form.dataset.sending==='true'));send.setAttribute('aria-label',sendLabel);
   const claudeSteering=a.canSteer&&a.provider==='claude'?'作業中か終了直後のどちらに反映されるかは保証されません。':'';
   if(claudeSteering)send.setAttribute('aria-label',sendLabel+' · '+claudeSteering);
   send.title=sendLabel+(claudeSteering?' · '+claudeSteering:'')+(send.disabled&&conversationControl&&!conversationControl.canAccept?' · '+conversationControl.label:'');
@@ -586,7 +588,7 @@ async function api(path,body,method='POST',signal){
  const response=await fetch('/api/direct'+path,{method,signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json',...(path.startsWith('/human/')?{'X-Village-Human-UI':'1'}:{})},...(body?{body:JSON.stringify(body)}:{})});
  const value=await response.json();if(!response.ok)throw Object.assign(Error(value.error||'操作に失敗しました'),{status:response.status});return value;
 }
-async function action(form,fn){const buttons=[...form.querySelectorAll('button')],card=form.closest('.agent-panel');if(card)card.dataset.pending='true';if(form.matches('[data-send]')){form.dataset.sending='true';const send=form.querySelector('[type=submit]');send.textContent='送信中…';send.setAttribute('aria-label','送信中…');send.title='送信中…';}buttons.forEach(b=>b.disabled=true);$('#error').textContent='';document.querySelectorAll('.dialog-error').forEach(el=>el.textContent='');try{await fn();await refresh(true);}catch(e){const target=document.querySelector('dialog[open] .dialog-error')||$('#error');target.textContent=e.message;}finally{delete form.dataset.sending;if(card)card.dataset.pending='false';buttons.forEach(b=>b.disabled=false);if(state)renderBoard();}}
+async function action(form,fn){const buttons=[...form.querySelectorAll('button')],card=form.closest('.agent-panel');if(card)card.dataset.pending='true';if(form.matches('[data-send]')){form.dataset.sending='true';const send=form.querySelector('[type=submit]');send.innerHTML=actionSVG('send');send.setAttribute('aria-busy','true');send.setAttribute('aria-label','送信中…');send.title='送信中…';}buttons.forEach(b=>b.disabled=true);$('#error').textContent='';document.querySelectorAll('.dialog-error').forEach(el=>el.textContent='');try{await fn();await refresh(true);}catch(e){const target=document.querySelector('dialog[open] .dialog-error')||$('#error');target.textContent=e.message;}finally{delete form.dataset.sending;if(card)card.dataset.pending='false';buttons.forEach(b=>b.disabled=false);if(state)renderBoard();}}
 function places(){const w=state?.workshops.find(w=>w.id===$('#agent-form [name=workshopId]').value);options($('#agent-form [name=cwd]'),(w?.workplaces||[]).map(p=>({id:p,name:p})));}
 function recoveryListHTML(recovery){
  if(!recovery.length)return '';
@@ -665,9 +667,21 @@ $('#workshop-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;acti
 $('#reset-workshop').onclick=()=>{if(secretarySetup)prepareSecretaryForm();else{$('#workshop-form').reset();connectionFields();$('#workshop-title').textContent='工房を登録';}};
 $('#workshops').onclick=e=>{const id=e.target.dataset.edit;if(!id)return;const w=state.workshops.find(w=>w.id===id);for(const key of ['id','name','connectionType','sshHost','baseUrl','workplaces'])$('#workshop-form').elements[key].value=key==='workplaces'?w[key].join('\n'):(w[key]??(key==='connectionType'?'ssh':''));patternEditor.set(w);connectionFields();$('#workshop-title').textContent='工房を編集';};
 $('#agent-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;f.dataset.requestId ||= newRequestId();action(f,async()=>{let a;try{a=await api('/agents',{...Object.fromEntries(new FormData(f)),...(launcherProjectId?{projectId:launcherProjectId}:{}),requestId:f.dataset.requestId});}catch(error){if(error.status&&error.status<500)delete f.dataset.requestId;throw error;}delete f.dataset.requestId;$('#agent-dialog').close();await refresh(true);if(a.id){const scope=a.projectId?'project:'+a.projectId:placeId(a);choosePlace(scope,Math.floor(scopeAgents(scope).findIndex(x=>x.id===a.id)/PAGE_SIZE));void refresh(true);cards.get(a.id)?.scrollIntoView({block:'nearest'});}});};
+const confirmDirectSend=directSendConfirmation(),confirmingSends=new Set();
 $('#agents').onsubmit=async e=>{
- e.preventDefault();if(navigator.onLine===false){browserOffline();return;}const f=e.target,id=f.dataset.send;if(!id||pending.has(id)||f.querySelector('button').disabled||(!f.elements.instruction.value.trim()&&!fileEditors.get(id).count))return;
+ e.preventDefault();if(navigator.onLine===false){browserOffline();return;}const f=e.target,id=f.dataset.send;if(!id||confirmingSends.has(id)||pending.has(id)||f.querySelector('[type=submit]').disabled||(!f.elements.instruction.value.trim()&&!fileEditors.get(id).count))return;
  if(travelEditors.get(id).value.length&&!state.capabilities?.travelContexts){$('#error').textContent='出張先の送信にはサーバー更新の反映が必要です。下書きは保持しています。';return;}
+ const before=state.agents.find(a=>a.id===id);
+ if(!before)return;
+ const destinationSignature=a=>JSON.stringify(a&&[a.id,a.name,a.location,a.role,a.projectId,selectedPlace,zoomId,f.elements.requestTarget?.value]);
+ const signature=destinationSignature(before);
+ const destinationUnchanged=()=>f.isConnected&&!f.closest('.agent-panel').hidden&&signature===destinationSignature(state.agents.find(a=>a.id===id));
+ if(before.location!=='mayor'){
+  confirmingSends.add(id);
+  let confirmed;try{confirmed=await confirmDirectSend(before.name||'Agent');}finally{confirmingSends.delete(id);}
+  if(!confirmed)return;
+  if(!destinationUnchanged()||pending.has(id)||f.querySelector('[type=submit]').disabled){$('#error').textContent='送信先または画面が変わりました。内容を確認してもう一度送信してください。';return;}
+ }
  const requestTarget=f.elements.requestTarget?.value;
  const conversation=!requestTarget&&state.capabilities?.secretaryConversations&&state.agents.some(a=>a.id===id&&a.location==='mayor'&&a.projectId);
  const target=state.agents.find(a=>a.id===id),steerTarget=!state.capabilities?.requestInbox&&target?.canSteer?structuredClone(target.steerTarget):null;
@@ -679,6 +693,7 @@ $('#agents').onsubmit=async e=>{
   fileEditors.get(id).lock(true);travelEditors.get(id).lock(true);refreshMessageLog(id);
   try{
    receipt.attachments=await fileEditors.get(id).upload();
+   if(!destinationUnchanged())throw Error('送信先または画面が変わりました。未送信の下書きを確認してください。');
    if(navigator.onLine===false){browserOffline();throw Error('オフラインのため入力は送信していません。下書きは保持しています。');}
   }catch(error){message.stage='failed';message.error=error.message;storeDrafts();throw error;}
   pending.set(id,receipt);message.stage='posting';storeDrafts();refreshMessageLog(id);

@@ -3,8 +3,9 @@ import {randomUUID} from 'node:crypto';
 import {writeFile} from 'node:fs/promises';
 import {completionHTTPFixture} from '../helpers/completion-http-fixture.mjs';
 
-test('notification-target revision drives green and clears only the viewed version',async({page},info)=>{
- test.setTimeout(120000);
+test.describe.configure({mode:'serial'});
+for(const width of [1440,390])test('notification-target revision drives green and clears only the viewed version '+width,async({page},info)=>{
+ test.setTimeout(120000);await page.setViewportSize({width,height:900});
  const f=await completionHTTPFixture(15687),a=f.agents[0],samples=[];
  const snapshot=()=>fetch(f.base+'/api/direct?view=workspace').then(r=>r.json());
  const panel=page.locator('#agent-'+a.id);
@@ -12,7 +13,7 @@ test('notification-target revision drives green and clears only the viewed versi
  const sample=async(label,green)=>{
   await expect(panel).toHaveAttribute('data-answer-complete',String(green));
   const result=await panel.evaluate(p=>({green:p.dataset.answerComplete,heading:getComputedStyle(p.querySelector('.panel-heading')).backgroundColor,outline:getComputedStyle(p).boxShadow}));
-  expect(result.heading==='rgb(36, 91, 58)').toBe(green);samples.push({label,...result,review:(await snapshot()).reviews[a.id]});
+  expect(result.heading==='rgb(36, 91, 58)').toBe(green);if(green){await expect(panel.locator('.header-status')).toHaveCSS('color','rgb(34, 197, 94)');await expect(page.locator('[data-place=all] [data-agent-dot="'+a.id+'"]')).toHaveCSS('color','rgb(34, 197, 94)');}samples.push({label,...result,review:(await snapshot()).reviews[a.id]});
  };
  try{
   await page.goto(f.base+'/agents');
