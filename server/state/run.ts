@@ -8,7 +8,7 @@ export type RunState = { kind:'queued' } | { kind:'sent'; sessionId:string|null;
 export type Fact = Readonly<{ type:string; at:number; operationId?:string; sessionId?:string; turnId?:string; inputId?:string; outcome?:Outcome; errorCode?:string }>;
 export type Run = Readonly<{
  id:string; requestId:string; parentRunId:string|null; retryOf:string|null; phase:'work'|'report'|'result'|'conversation'; resultOf:string|null; recipientRunId:string|null;
- responseMode?:'ordinary-worker'; createdBy?:Actor; supersededBy?:string; state:RunState; facts:readonly Fact[]; decisions:readonly {actor:Actor; reason:string}[];
+ responseMode?:'ordinary-worker'|'ordinary-coordinator'|'ordinary-secretary'; createdBy?:Actor; supersededBy?:string; state:RunState; facts:readonly Fact[]; decisions:readonly {actor:Actor; reason:string}[];
  retryBudget:Readonly<{count:number; firstFailureAt:number|null}>;
 }>;
 export type RunEvent =

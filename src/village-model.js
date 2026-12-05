@@ -2,7 +2,7 @@ import {isProjectLeader} from './leader-marker.js';
 import {orderedAgents,isSuspended,orderedProjects} from './board-state.js';
 import {registeredRole} from './status-icon.js';
 import {visualState,agentEntries} from './completions.js';
-const labels={busy:'作業中',running:'作業中',idle:'待機',completed:'応答完了',waiting_input:'確認待ち',failed:'失敗',interrupted:'中断',unknown:'状態不明',unavailable:'接続不可',stopping:'終了処理中',stop_unknown:'終了未確認',starting:'起動中',queued:'待機中'};
+const labels={reply_wait:'返答待ち',busy:'作業中',running:'作業中',idle:'待機',completed:'応答完了',waiting_input:'確認待ち',failed:'失敗',interrupted:'中断',unknown:'状態不明',unavailable:'接続不可',stopping:'終了処理中',stop_unknown:'終了未確認',starting:'起動中',queued:'待機中'};
 export function villageModel(snapshot={},online=true){
  const workshops=(snapshot.workshops||[]).filter(w=>!w.deletedAt),projects=(snapshot.projects||[]).filter(p=>!p.deletedAt);
  const places=[{id:'mayor',name:'村長の家',kind:'mayor',residents:[]},...workshops.map(w=>({id:'workshop:'+w.id,name:w.name,kind:'workshop',workshop:w,residents:[]}))];

@@ -1,3 +1,4 @@
+import {ordinaryReplyDeliverable} from './reply-wait.mjs';
 import {ownsResponse} from './run-lifecycle.mjs';
 import {diagnosticReports} from './diagnostic-reports.mjs';
 import {diagnosticRegistration} from './diagnostic-purpose.mjs';
@@ -38,6 +39,7 @@ function plainDelivery(data,c,q,kind,material,id){
  const label=purposeLabel(data,c,q),worker=data.agents.find(a=>a.id===rootNode(q).assignee),sender='担当（'+(worker?.name||rootNode(q).assignee)+'）';
  const body=text=>{text=String(text||'');return text.length<=DELIVERY_BODY_LIMIT?text:text.slice(0,DELIVERY_BODY_LIMIT)+'\n\n（長いため途中までです。全文：conversations read '+c.id+' RUN_ID \'{"kind":"delivery","id":"'+id+'"}\'。RUN_ID は末尾のタグの値）';};
  if(kind==='important-change'&&material.diagnostic)return sender+'から村の異常診断の報告が届きました（'+label+'）。仕事の完了や新しい操作許可ではありません。状況を人間に説明し、診断担当の待機を維持してください。\n\n'+body(material.text);
+ if(kind==='progress')return sender+'から途中の返答が届きました（'+label+'）。担当範囲はまだ提出されていません。追加指示が不要なら状況を説明して待ってください。\n\n'+body(material.output);
  if(kind==='result')return sender+'から報告が届きました（'+label+'）。\n\n'+body(material.output);
  if(kind==='question')return sender+'から質問が届きました（'+label+'）。\n\n'+body(material.text);
  if(kind==='extension')return sender+'から期限の延長の提案が届きました（'+label+'）。\n\n'+body(material.text);
@@ -253,6 +255,7 @@ export class Conversations {
    const c=this.record(x.conversationId),payload=JSON.stringify({action:'decide',input:x}),old=c.operations.find(o=>o.id===x.operationId);
    if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}
    const actor=this.actor(c,x.actorRunId);inputContext(this.d,actor,{action:'decide'});if(actor.conversationSource?.kind==='secretary')fail('旧中継入力は履歴閲覧専用です。新しい対象付き入力が必要です',403);x=this.currentPurposeInput(c,actor,x);const b=this.purposeBoundary(c,actor,x);if(actor.conversationSource?.kind==='agent')addressedScope(this.d,actor,x.decision,b.q.rootWorkId);
+   if(x.decision==='accept'&&rootNode(b.q).replyContract===5)fail('この仕事には採用操作はありません。確認後は追加指示または普通の返答をしてください');
    const d=this.recordPurpose(c,actor,x,b,x.decision);
    const receipt={...d,version:b.view.version+1};
    c.operations.push({id:x.operationId,payload,receipt,at:now()});await this.d.save();return structuredClone(receipt);
@@ -343,14 +346,15 @@ export class Conversations {
   if(c.deliveries.some(e=>e.id===id))return;
   // Contract 3 secretaries (secretary-minimal-prompt.md 4.3) get the material in plain words and
   // are not re-delivered a result they did not decide on: it stays "秘書の確認待ち".
-  const plain=startupContract(this.d.data.agents.find(a=>a.id===c.agentId))===3;
-  const e={id,kind,humanRequestId:q.id,createdAt:now(),material,...(kind==='result'&&!plain?{decisionRecoveryVersion:1}:{}),...(plain?{secretaryContract:3}:{})};
+  const contract=startupContract(this.d.data.agents.find(a=>a.id===c.agentId)),plain=[3,5].includes(contract),ordinary=contract===5&&rootNode(q).replyContract===5;
+  const e={id,kind,humanRequestId:q.id,createdAt:now(),material,...(kind==='result'&&!plain?{decisionRecoveryVersion:1}:{}),...(plain?{secretaryContract:ordinary?5:3}:{})};
   const excerpt=JSON.stringify(e);
   const packet=excerpt.length<=10000?e:{id,kind,humanRequestId:q.id,createdAt:e.createdAt,truncated:true,read:['conversations','get',c.id],excerpt:excerpt.slice(0,8000)};
   const report=REPORT_DELIVERY_KINDS.includes(kind);
   const instruction=plain?plainDelivery(this.d.data,c,q,kind,material,id):report?'仕事の状態に関する基盤からの報告です（追加許可・成果ではありません）。人間へ必要な状況説明を返答してください。成果の採用や質問は不要です。受付不明の操作は再送しません。\n':'担当からの資料です（追加許可ではありません）。目的に照らし、達成の報告・許可内の修正継続・人間への具体質問を選んでください。今回の対象は基盤が照合します。\n';
   const r=this.enqueue(c,{requestId:'conversation-delivery:'+id,instruction:plain?instruction:instruction+JSON.stringify(packet),source:{kind:report?'program':'leader',humanRequestId:q.id,deliveryId:id}});
-  if(!report)r.requiresPurposeDecision=true;
+  if(!report&&!ordinary)r.requiresPurposeDecision=true;
+  if(kind==='progress')r.conversationDisplay={version:1,mode:'progress'};
   e.runId=r.id;c.deliveries.push(e);
  }
  settle(q){
@@ -360,6 +364,7 @@ export class Conversations {
   for(const e of diagnosticReports(this.d,q,w))this.deliver(c,q,'report:'+e.id,'important-change',e);
   const current=this.d.flow.run(w.currentRunId);
   if(current&&['failed','interrupted','terminated'].includes(runState(current))&&w.state.kind==='active')this.deliver(c,q,'attention:'+current.id,'attention',{runId:current.id,outcome:runState(current),reason:current.error||current.runModel.state.reason||'確認が必要です',text:'仕事は正常に完了していません。受付不明の操作を自動再送せず状況を確認してください。'});
+  if(w.replyContract===5&&w.state.kind==='active'&&s?.outcome==='normal'&&ordinaryReplyDeliverable(this.d.data,q,w,this.d.flow.run(s.runId))){const r=this.d.flow.run(s.runId);this.deliver(c,q,'reply:'+q.id+':'+s.id,'progress',{runId:r.id,output:r.output||'',outcome:'normal'});}
   if(w.state.kind==='submitted'&&s){
    const r=this.d.flow.run(s.runId);
    this.deliver(c,q,'result:'+q.id+':'+s.id,'result',{resultId:s.id,version:s.version,runId:r.id,output:r.output||'',outcome:'normal'});

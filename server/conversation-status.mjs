@@ -5,7 +5,7 @@ import {agentControls} from './agent-lifecycle.mjs';
 const state=r=>r?.runModel?runState(r):r?.state;
 const status=(code,label,reason='',next='')=>({code,label,reason,next});
 // Job codes with no remaining scheduled processing for the conversation.
-export const SETTLED_JOB_CODES=['completed','human-closed','withdrawn','legacy-unrecorded'];
+export const SETTLED_JOB_CODES=['replied','completed','human-closed','withdrawn','legacy-unrecorded'];
 export function runtimeGate(a){
  if(!a||a.deletedAt||a.deletion||a.runtimeRetiredTo)return status('unavailable','担当を利用できません','','プロフィールで担当を確認してください。');
  if(a.inputEnvelope?.mode!=='startup-v2'||a.runtimeUpgrade?.state==='prepared')return status('migration-required','正式セッションへの移行待ち',a.inputEnvelope?.reason||'runtime-prepared','プロフィールでセッションを切り替えてください。');
@@ -75,6 +75,8 @@ export function conversationJob(data,q){
  if(['completed','returning'].includes(execution.code)){
   const delivery=data.runs.find(r=>r.id===execution.deliveryRunId);
   if(delivery&&['failed','interrupted','terminated'].includes(state(delivery)))return {...base,...status('attention','停止中','秘書の確認が完了しませんでした。','成果の確認が必要です。')};
+  const source=data.conversations?.find(c=>c.id===leaf.conversationId)?.deliveries.find(e=>e.runId===delivery?.id);
+  if(source?.secretaryContract===5&&state(delivery)==='completed'&&accepted(delivery))return {...base,...status('replied','提出・返答済み','達成や品質採用は自動認定していません。')};
   // Contract 3: no re-delivery; the result simply waits for the secretary (secretary-minimal-prompt.md 4.3).
   if(delivery?.requiresPurposeDecision&&state(delivery)==='completed'&&accepted(delivery)&&d?.state!=='pending'&&data.conversations?.find(c=>c.id===leaf.conversationId)?.deliveries.find(e=>e.runId===delivery.id)?.secretaryContract===3)return {...base,...status('evaluating','秘書の確認待ち（判断記録なし）','','成果は保存されています。')};
   if(delivery?.requiresPurposeDecision&&state(delivery)==='completed'&&accepted(delivery)&&d?.state!=='pending')return {...base,...status('attention','停止中','成果の確認が終わらないまま返答が終了しました。','成果は保存されています。')};
