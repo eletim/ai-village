@@ -11,3 +11,7 @@ Secretaries independently check results and either follow up, ask or reply norma
 The canonical request graph, run facts and conversation deliveries remain authoritative. There is no additional lifecycle store, result-delivery ledger or timer. Unknown receipt never authorizes retransmission. Global help retains legacy operations because old sessions and diagnosis still use them; contract-5 prompts provide the smaller current operation set.
 
 Validation covers exact input correlation, late supplements, partial children, result revision, failure, reservations, persistence rollback/restart, unknown sends and secretary reply delivery. Real-service evaluation must separately verify prompts, village operations, timing, display and cleanup; fixtures do not establish model performance.
+
+Task-local reply waiting: a derived reader in reply-wait.mjs gates ordinary coordinator progress delivery and feeds the human projection. A pending child includes a terminal child whose current version has not yet been handled in the parent's inbox. Stored output/submissions remain audit evidence. Failures retain their attention delivery path; unknown/planned waits do not advertise automatic resumption. Other work owned by the same Agent cannot suppress this work's reply. Existing inbox pump resumes the parent; no timer or new persisted lifecycle is introduced. Legacy reply contracts are unchanged.
+
+UI retains all role/icon shapes. Quiet waiting is grey and automatic reply waiting is light green; running/error colours remain separate.

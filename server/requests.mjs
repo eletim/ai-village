@@ -1,3 +1,4 @@
+import {ordinaryReplyDeliverable} from './reply-wait.mjs';
 import {ownsResponse} from './run-lifecycle.mjs';
 import {isDiagnosticRun} from './self-check-reservation.mjs';
 import {continuationBoundary} from './purpose-continuation.mjs';
@@ -400,7 +401,7 @@ export class RequestFlow {
    if(!q.conversationId)await settleHumanDelivery(this,q);
    for(const w of q.requestGraph.nodes)if(w.state.kind==='active'&&!w.planned&&!this.d.data.agents.some(a=>a.id===w.assignee))applyGraph(this.d.data,q,{type:'review',actor:'program',requestId:w.id,reason:'next-step-agent-unavailable'});
    if(requestStatus(q)==='active'){
-    for(const e of resultEntries(this.d.data,q).filter(e=>!e.superseded&&!e.handled)){
+    for(const e of resultEntries(this.d.data,q).filter(e=>!e.superseded&&!e.handled&&ordinaryReplyDeliverable(this.d.data,q,this.work(q,e.workId),this.run(e.resultRunId)))){
      const parent=this.work(q,e.parentWorkId);if(!parent.inbox||parent.inbox.some(i=>i.result?.resultId===e.id))continue;
      parent.inbox.push({id:randomUUID(),kind:'result',text:(this.run(e.resultRunId)?.output||this.run(e.resultRunId)?.error||'出力なし').slice(0,8000),createdAt:now(),attempts:[],result:this.resultReference(e)});
     }

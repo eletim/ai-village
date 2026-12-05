@@ -25,6 +25,7 @@ export function completedEntries(state){
 export function unreadByAgent(state){return new Map(Object.entries(state.reviews||{}).filter(([,r])=>r.unreviewed).map(([id])=>[id,true]));}
 export function visualState(agent,entries=[]){
  if(agent.state!=='idle')return agent.state;
+ if(agent.replyWait?.automatic)return 'reply_wait';
  // A previous completed turn cannot make a newer failed/interrupted session green.
  const current=agent.observedSessionId?(agent.nativeTurns||[]).filter(t=>(t.sessionId||agent.observedSessionId)===agent.observedSessionId):null;
  // Report-mode requests withhold their native turns from the human view; then the
