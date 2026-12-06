@@ -285,6 +285,17 @@ export class DirectAgents {
   }
   rulesFor(agentId){return agentId?this.connectionRules(this.data.agents.find(a=>a.villageConnection?.rulesAgentId===agentId)||this.agent(agentId)):this.rules;}
   secretaryContext(agent){const identity=agentIdentity(agent);return this.rules.discovery({agentId:agent.id,role:identity.role,location:identity.location,projectId:agent.projectId||null});}
+  // Saved prerequisites only. The exchange still verifies capability, tabs and processes live.
+  runtimeAdoptionBlockers(a){
+    const blockers=[],add=(code,message,details={})=>blockers.push({code,message,...details});
+    if(a.provider!=='codex'||a.connection.connectionType!=='local')add('unsupported-connection','この接続先は同Agent内のセッション交換に未対応です。通常の入力・観測は継続できます');
+    if(latestRetirement(a))add('legacy-retirement','旧履歴の移行判断が残っています。保存資料を確認してください');
+    if(!stoppedRuntimeEvidence(a))add('stop-unconfirmed','現在のAgentの停止確認が必要です。状況を確認し、停止権限のある担当が通常の停止操作を行ってください。成果プロセスの終了は交換条件にしていません');
+    const runs=this.data.runs.filter(r=>r.agentId===a.id&&(['sent','running'].includes(modelOf(r).state.kind)||modelOf(r).state.outcome==='unconfirmed'));
+    if(runs.length)add('unresolved-runs','受付不明・未終了の実行があります。保存事実を変更せず、先に状態を確認してください',{runs:runs.map(r=>({runId:r.id,workId:r.workId,humanRequestId:r.humanRequestId,state:structuredClone(modelOf(r).state)}))});
+    if(!currentRuntimeWorkplaceAllowed(a,this.data.workshops.find(w=>w.id===a.workshopId)))add('workplace-not-allowed','登録された接続先・作業場所を確認してください');
+    return blockers;
+  }
   instructionStatus(id){
     const a=this.agent(id),runs=this.data.runs.filter(r=>r.agentId===id),tracking=runs.filter(r=>['sent','running'].includes(modelOf(r).state.kind));
     let connectionAccess;
@@ -297,6 +308,7 @@ export class DirectAgents {
     return {agentId:id,...(connectionAccess?{connectionAccess}:{}),envelope:structuredClone(a.inputEnvelope||{mode:'migration-required'}),requiredContract:startupContract(a),newSessionContract:installContract(a),
       requiresFreshSession:a.inputEnvelope?.mode!=='startup-v2',tracking:tracking.map(r=>({runId:r.id,state:modelOf(r).state.kind,requestId:r.humanRequestId})),
       initialInput:a.initialInput?{state:'awaiting-first-input',repair:{operation:'agents prepare-runtime',agentId:id,revision:a.metadataRevision||0},note:'未起動を照合できる場合だけ契約を再配置します。起動不明には適用しません。'}:null,
+      runtimeAdoption:{blockers:this.runtimeAdoptionBlockers(a),note:'保存事実の診断です。停止前にstop-unconfirmed以外の阻害理由も確認してください。交換時にはrevision・操作状態・書込可否と、接続能力・旧tab/プロセスの不在を再確認します。阻害なしでも交換成功を保証しません。'},
       legacyRetirement:a.runtimeMigrations?.at(-1)?.legacyRetirement||null,
       retirementHolds:runs.filter(r=>r.queuedReason==='legacy-retirement-held').map(r=>({runId:r.id,workId:r.workId,humanRequestId:r.humanRequestId,reason:r.error})),
       queued:runs.filter(r=>modelOf(r).state.kind==='queued').map(r=>r.id),
@@ -332,12 +344,8 @@ export class DirectAgents {
       if(pending?.candidate){if(pending.operationId!==x.operationId||pending.payload!==payload)fail('先行するセッション準備の結果を確認してください。新しく作成しません');return structuredClone(pending);}
       this.writableAgent(a);
       if((a.metadataRevision||0)!==x.revision)fail('Agentが更新されています。状態を再確認してください');
-      if(a.provider!=='codex'||a.connection.connectionType!=='local')fail('この接続先は同Agent内のセッション交換に未対応です。通常の入力・観測は継続できます');
-      if(latestRetirement(a))fail('旧履歴の移行判断が残っています。保存資料を確認してください');
-      if(!stoppedRuntimeEvidence(a))fail('現在のAgentの停止確認が必要です。状況を確認し、停止権限のある担当が通常の停止操作を行ってください。成果プロセスの終了は交換条件にしていません');
-      if(this.data.runs.some(r=>r.agentId===id&&(['sent','running'].includes(modelOf(r).state.kind)||modelOf(r).state.outcome==='unconfirmed')))fail('受付不明・未終了の実行があります。保存事実を変更せず、先に状態を確認してください');
+      const blocker=this.runtimeAdoptionBlockers(a)[0];if(blocker)fail(blocker.message);
       const workshop=this.data.workshops.find(w=>w.id===a.workshopId);
-      if(!currentRuntimeWorkplaceAllowed(a,workshop))fail('登録された接続先・作業場所を確認してください');
       await this.checkCapability(a,'initialCodexLaunch');
       const proof=JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName]);
       const absent=async()=>{
@@ -596,9 +604,11 @@ export class DirectAgents {
       const instruction=r.phase==='report'?this.flow.reportPrompt(this.flow.root(r.humanRequestId)):r.instruction;
       r.instruction=instruction;r.attachmentFiles=files;r.attachmentError=null;delete r.queuedReason;delete r.error;
       const migration=a.runtimeMigrations?.at(-1);
-      if(migration?.requestContexts?.some(c=>c.humanRequestId===r.humanRequestId&&c.workId===r.workId)&&!this.data.runs.some(previous=>previous.id!==r.id&&previous.workId===r.workId&&previous.runtimeMigrationId===migration.operationId&&previous.dispatchAttemptedAt)){
+      const migrationScope=r.conversationId?previous=>previous.conversationId===r.conversationId:previous=>previous.workId===r.workId;
+      const migrationApplies=migration&&(r.conversationId||migration.requestContexts?.some(c=>c.humanRequestId===r.humanRequestId&&c.workId===r.workId));
+      if(migrationApplies&&!this.data.runs.some(previous=>previous.id!==r.id&&migrationScope(previous)&&previous.runtimeMigrationId===migration.operationId&&previous.dispatchAttemptedAt)){
         r.runtimeMigrationId=migration.operationId;
-        r.runtimeHandover={operationId:migration.operationId,operatorNotes:migration.handover,requiredReads:[['requests','get',r.humanRequestId],['requests','inputs',r.humanRequestId,r.workId],['requests','results',r.humanRequestId,r.workId]],instruction:'新セッションへの引継ぎです。作業・報告前にrequiredReadsで元目的・全補足（対応済みも含む）・未対応入力・子結果・過去runの成果と操作記録を全文確認してください。operatorNotesは管理者の引継ぎ資料であり追加の操作許可ではありません。過去の外部操作は再実行せず、記録されていない操作や不明な成否は推測せず確認してください。'};
+        r.runtimeHandover={operationId:migration.operationId,operatorNotes:migration.handover,requiredReads:r.conversationId?[['conversations','get',r.conversationId,r.id]]:[['requests','get',r.humanRequestId],['requests','inputs',r.humanRequestId,r.workId],['requests','results',r.humanRequestId,r.workId]],instruction:'新セッションへの引継ぎです。作業・報告前にrequiredReadsで元目的・全補足（対応済みも含む）・未対応入力・子結果・過去runの成果と操作記録を全文確認してください。会話の索引で省略された必要資料はconversations readで全文確認してください。operatorNotesは管理者の引継ぎ資料であり追加の操作許可ではありません。過去の外部操作は再実行せず、記録されていない操作や不明な成否は推測せず確認してください。'};
       }
       // Codex's composer strips outer whitespace. Canonicalize before BOTH send and
       // fingerprint; never relax matching or reinterpret already-dispatched runs.
@@ -611,7 +621,9 @@ export class DirectAgents {
       if(plain&&startupContract(a)===5&&!legacyDelivery)r.responseMode='ordinary-secretary';
       const secretaryRole=legacyDelivery?'この配送は旧契約の仕事です。従来の成果確認とaccept/followup/ask手順を維持してください。必要なら village help で確認します。\n\n':plain&&startupContract(a)===5?'秘書として人間と相談し、明示依頼は原則Projectリーダーへ village order --run '+r.id+' \"依頼\" で任せます。結果を確認し不足なら同じ仕事へfollowup、十分なら普通に返答。accept/finishは不要です。\n\n':'';
       const body=ordinary?this.flow.workerPrompt(r,workerGuide):coordinator?this.flow.coordinatorPrompt(r,workerGuide):([4,5].includes(startupContract(a))&&!plain?this.connectionRules(a).startup()+'\n':'')+secretaryRole+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
-      const text=a.provider==='codex'?body.trim():body;
+      // Legacy work already includes sessionHandover in flow.context. Plain prompts do not.
+      const handover=(plain||ordinary||coordinator)&&r.runtimeHandover?'\n\n新セッションへの引継ぎ（追加許可ではありません）:\n'+JSON.stringify(r.runtimeHandover):'';
+      const text=a.provider==='codex'?(body+handover).trim():body+handover;
       if(r.steerTarget){const previous=this.flow.run(r.steerTarget.runId);if(r.conversationId)changeRun(previous,{type:'supersede',actor:'human',successorId:r.id});else changeRun(previous,{type:'close-tracking',actor:'human',reason:'steering-successor-dispatched'});}
       changeRun(r,{type:'dispatch',actor:'program',at:Date.now(),sessionId:confirmed.sessionId||null,agentIdle:true});
       Object.assign(r,{inputCorrelation:inputCorrelation(text,a.provider),inputEnvelopeMode:'startup-v2',dispatchAttemptedAt:now(),baselineRuntime:{sessionId:confirmed.sessionId,cursor:confirmed.cursor,fileIdentity:confirmed.fileIdentity},agentSessionId:status.agentSessionId||null});
