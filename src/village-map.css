@@ -16,5 +16,8 @@ html[data-theme] .village-map-page .building-choice,html[data-theme] .village-ma
 html[data-theme] .village-map-page .villager{background:color-mix(in srgb,var(--meadow) 80%,var(--surface));color:var(--terrain-ink)}
 .building-count{font-size:11px}.villager>span:last-child{min-width:0}
 #map-return{display:none}#place-detail,#resident-detail{scroll-margin-top:16px}@media(max-width:850px){#map-return{display:block;margin:0 0 18px}}
-.villager[data-status=idle],.villager[data-status=completed]{--status-color:#929292}
+.villager[data-status=idle]{--status-color:#929292}
+.villager[data-status=completed]{--status-color:#929292}
 .villager[data-status=reply_wait]{--status-color:#a8cfb3}
+
+.villager[data-answer-complete=true]{--status-color:#22c55e}

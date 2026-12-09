@@ -155,3 +155,19 @@ test('presence: a late older report is ignored, and one page leaving keeps anoth
  assert(d.presentAt(r2.agentId));await f.complete(r2);assert.equal(sentFor(r2).length,0);assert.equal(r2.notificationSuppressed.reason,'human-present-quick-reply');
  assert.throws(()=>d.markPresence(r2.agentId,{client:'bad client!',seq:1}),/client/);assert.throws(()=>d.markPresence(r2.agentId,{client:'x',seq:-1}),/seq/);
 });
+
+test('legacy result reply notifies without adoption; historical suppression stays immutable',async t=>{
+ const {f,d,human,job,sentFor}=await setup(t);
+ const prior=await human('以前の抑制');prior.notificationSuppressed={reason:'purpose-decision-progress',at:new Date().toISOString(),displayVersion:0};await d.save();await f.complete(prior);
+ const h=await human();const receipt=await job(h);await f.complete(h);
+ const reply=await leaderResult(f,receipt);assert.equal(reply.requiresPurposeDecision,true);
+ await f.complete(reply);assert.equal(sentFor(reply).length,1);assert.equal(reply.notification.status,'sent');
+ const c=d.conversations.record(reply.conversationId);assert.equal(c.purposeDecisions?.length||0,0);
+ // A past suppression is already a settled outcome, never a resend opportunity.
+ await f.restart();await f.service.conversations.notifications();assert.equal(sentFor(reply).length,1);assert.equal(sentFor(prior).length,0);
+});
+
+test('explicit result progress remains quiet even without accept',async t=>{
+ const {f,d,human,job,sentFor}=await setup(t);const h=await human();const receipt=await job(h);await f.complete(h);const reply=await leaderResult(f,receipt);
+ await d.conversations.display({conversationId:reply.conversationId,actorRunId:reply.id,operationId:randomUUID(),expectedVersion:0,mode:'progress'});await f.complete(reply);assert.equal(sentFor(reply).length,0);
+});
