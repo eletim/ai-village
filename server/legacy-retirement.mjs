@@ -1,3 +1,4 @@
+import {preservedHistoryIntact} from './closed-runtime-history.mjs';
 import {createHash} from 'node:crypto';
 import {launchProfileReady} from './launch-profile.mjs';
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
@@ -25,6 +26,7 @@ export function retirementRecord(data,a,b,option){
 }
 export const latestRetirement=a=>a.runtimeMigrations?.at(-1)?.legacyRetirement;
 export function retirementIntact(data,a){
+ if(!preservedHistoryIntact(data,a))return false;
  const p=latestRetirement(a);if(!p)return true;
  const receipt=a.runtimeMigrations.at(-1);
  if(p.version!==1||p.mode!=='new-work-only'||receipt.agentId!==a.id||JSON.stringify(retirementIdentity({provider:p.newIdentity.provider,...receipt.newRuntime}))!==JSON.stringify(p.newIdentity))return false;
@@ -34,7 +36,7 @@ export function retirementIntact(data,a){
  return p.oldRuns.every(v=>{const r=data.runs.find(r=>r.id===v.id);return r?.agentId===a.id&&digest(r)===v.digest;});
 }
 export function retirementRunAllowed(data,a,r){
- const m=a.runtimeMigrations?.at(-1),p=m?.legacyRetirement;if(!p)return true;
+ const m=a.runtimeMigrations?.at(-1),p=m?.legacyRetirement||m?.preservedHistory;if(!p)return true;
  if(p.oldRuns.some(v=>v.id===r.id)||(!Number.isFinite(Date.parse(r.createdAt))||Date.parse(r.createdAt)<Date.parse(m.at)))return false;
  if(r.conversationId){return r.conversationSource?.kind==='human'||!!r.conversationSource?.humanRequestId&&!p.oldRequestIds.includes(r.conversationSource.humanRequestId)&&data.requests.some(q=>q.id===r.conversationSource.humanRequestId&&Date.parse(q.createdAt)>=Date.parse(m.at));}
  const q=data.requests.find(q=>q.id===r.humanRequestId);
