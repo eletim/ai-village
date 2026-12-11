@@ -16,12 +16,14 @@ async function ensureBinding(d,p,a){
  b.workspaceId=remote.workspaceId;b.state='ready';delete p.workspaceError;await d.save();return b;
 }
 export async function prepareProjectAgent(d,a){
- const p=d.project(a.projectId);if(a.provider!=='codex'||a.launchProfile)throw Error('Project workspace currently requires Codex without launchProfile');
+ const p=d.project(a.projectId);
+ const capability=await d.pmux(a,'project-workspace','identity');
+ if(!capability.providers?.includes(a.provider)||a.launchProfile&&!capability.launchProfiles?.includes(a.provider))throw Error('Managed provider/profile capability unavailable; no legacy fallback');
  const b=await ensureProjectWorkspace(d,p,a);
  const body=d.connectionRules(a).startup5(),contractHash=digest(body);
  const slotId=randomUUID();a.managedSlot={id:slotId,generation:slotId,bindingEndpoint:b.endpointId};a.workspaceId=b.workspaceId;
  await d.save();
- const s=await d.pmux(a,'project-workspace','prepare',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id,slotId,agentId:a.id,generation:slotId,provider:a.provider,name:a.name,cwd:a.cwd,contract:body,contractHash}));
+ const s=await d.pmux(a,'project-workspace','prepare',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id,slotId,agentId:a.id,generation:slotId,provider:a.provider,...(a.launchProfile?{launchProfile:a.launchProfile}:{}),name:a.name,cwd:a.cwd,contract:body,contractHash}));
  if(s.state!=='ready'||!s.shell)throw Error('Managed slot preparation unresolved');
  a.inputEnvelope={mode:'startup-v2',contract:5,hash:contractHash,installedAt:new Date().toISOString()};
  a.tabId=s.shell.tabId;a.initialTabId=s.shell.tabId;a.sessionName=s.shell.sessionName;a.initialInput={shellTabId:a.tabId,sessionName:a.sessionName};

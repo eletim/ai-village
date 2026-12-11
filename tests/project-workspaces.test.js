@@ -4,7 +4,7 @@ function fixture(){
  const p={id:'project-test',name:'Project',workspaceMode:'project'},bindings=new Map(),calls=[];let lost=false,offline=false;
  const d={save:async()=>{},persist:async f=>f(),locked:async(_k,f)=>f(),project:()=>p,connectionRules:()=>({startup5:()=>'<ai-village-instructions version="5">contract</ai-village-instructions>'}),pmux:async(a,_kind,action,raw)=>{
   calls.push(action);if(offline)throw Error('offline');const x=raw&&JSON.parse(raw);
-  if(action==='identity')return {version:1,endpointId:a.connection.endpoint,providers:['codex']};
+  if(action==='identity')return {version:1,endpointId:a.connection.endpoint,providers:['codex','claude'],launchProfiles:['claude']};
   if(action==='get')return bindings.get(a.connection.endpoint);
   if(action==='create'){const b={...x,workspaceId:'ws-'+a.connection.endpoint,state:'ready',slots:{}};bindings.set(a.connection.endpoint,b);if(lost){lost=false;throw Error('response lost');}return b;}
   if(action==='prepare'){const b=bindings.get(a.connection.endpoint);b.slots[x.slotId]={...x,state:'ready',shell:{tabId:'tab-'+x.slotId,sessionName:'session-'+x.slotId}};return b.slots[x.slotId];}
@@ -31,4 +31,15 @@ test('multi-endpoint deletion retains completed side and unavailable side stays 
 test('different endpoint identity never makes a missing workspace a deletion success',async()=>{
  const f=fixture();await ensureProjectWorkspace(f.d,f.p,f.a);f.p.workspaceBindings[0].connection.endpoint='replacement';
  await assert.rejects(managedProjectDeletion(f.d,f.p,'delete'),/identity changed/);assert.equal(f.calls.filter(c=>c==='delete').length,0);assert.equal(f.p.workspaceBindings[0].state,'unknown');
+});
+
+test('managed Claude profile is forwarded to its own generation without legacy fallback',async()=>{
+ const f=fixture();f.a.provider='claude';f.a.launchProfile={version:1,provider:'claude',model:'claude-sonnet-4-6',effort:'high'};
+ await prepareProjectAgent(f.d,f.a);const slot=f.bindings.get('local').slots[f.a.managedSlot.id];
+ assert.equal(slot.provider,'claude');assert.deepEqual(slot.launchProfile,f.a.launchProfile);assert.equal(f.a.inputEnvelope.contract,5);assert.ok(f.a.initialInput);
+});
+
+test('an older managed endpoint cannot silently launch Claude through legacy mode',async()=>{
+ const f=fixture(),original=f.d.pmux;f.a.provider='claude';f.d.pmux=async(a,kind,action,...rest)=>action==='identity'?{version:1,endpointId:'local',providers:['codex']}:original(a,kind,action,...rest);
+ await assert.rejects(prepareProjectAgent(f.d,f.a),/no legacy fallback/);assert.equal(f.calls.length,0);assert.equal(f.a.managedSlot,undefined);
 });
