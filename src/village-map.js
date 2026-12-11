@@ -1,3 +1,4 @@
+import {activeTerminalLink} from './agent-status.js';
 import {leaderMarker} from './leader-marker.js';
 import {subscribeChanges} from './change-stream.js';
 import {compactStatus,connectionStatus} from './compact-status.js';
@@ -32,7 +33,7 @@ function render(){
  const place=model.places.find(p=>p.id===selection.place);
  replace('#place-detail',place?`<p class="eyebrow">選択した場所</p><h2>${esc(place.name)}</h2><p>${totals(place.count)}</p><div class="notice-residents">${place.residents.map(residentButton).join('')||'<p>ここにはAgentが配置されていません。</p>'}</div>`:'<p class="eyebrow">村の歩き方</p><h2>どの工房を訪ねますか？</h2><p>建物の看板で場所を、住人で詳細を選べます。村長の家には登録された秘書が集まります。</p>');
  const resident=model.residents.find(r=>r.id===selection.resident);
- replace('#resident-detail',resident?`<p class="eyebrow">選択した住人</p><h2>${esc(resident.name)}</h2>${leaderMarker(resident.leader)}<dl class="resident-profile"><dt>役割</dt><dd>${esc(resident.role)}</dd><dt>場所</dt><dd>${esc(place.name)}</dd><dt>Project</dt><dd>${esc(resident.project)}</dd><dt>状態</dt><dd>${esc(stateLabel(resident))}</dd></dl>${resident.detail?`<p class="resident-state-explanation">${esc(resident.detail)}</p>`:''}<a class="workspace-door" href="${esc(workspaceLink(resident.id))}">このAgentと話す ↗<small>Agent Workspaceを開く</small></a>`:'');
+ replace('#resident-detail',resident?`<p class="eyebrow">選択した住人</p><h2>${esc(resident.name)}</h2>${leaderMarker(resident.leader)}<dl class="resident-profile"><dt>役割</dt><dd>${esc(resident.role)}</dd><dt>場所</dt><dd>${esc(place.name)}</dd><dt>Project</dt><dd>${esc(resident.project)}</dd><dt>状態</dt><dd>${esc(stateLabel(resident))}</dd></dl>${resident.detail?`<p class="resident-state-explanation">${esc(resident.detail)}</p>`:''}${resident.status==='login_required'?(activeTerminalLink(resident.source)?`<a href="${esc(activeTerminalLink(resident.source))}" target="_blank" rel="noopener">現役PurpleMuxタブでログインする ↗</a>`:'<p>接続先不明：Workspace・tab対応を確認してください。</p>'):''}<a class="workspace-door" href="${esc(workspaceLink(resident.id))}">このAgentと話す ↗<small>Agent Workspaceを開く</small></a>`:'');
  if(focusKey)document.querySelector(`${focusArea} [data-${focusKey[0]}="${CSS.escape(focusKey[1])}"]`)?.focus({preventScroll:true});
 }
 function choose(next){selection=next;history.replaceState(null,'',next.resident?'#resident-'+encodeURIComponent(next.resident):next.place?'#place-'+encodeURIComponent(next.place):location.pathname);render();if(matchMedia('(max-width: 850px)').matches){$(next.resident?'#resident-detail':next.place?'#place-detail':'.terrain').scrollIntoView({block:'start',behavior:'auto'});}}

@@ -1,8 +1,14 @@
+import {failedAuthenticationTurn} from './authentication-observation.mjs';
 import {createHash} from 'node:crypto';
 import {executionBoundary} from './runtime-events.mjs';
 import {agentView} from './state/projection.ts';
 import {deriveAgent,transitionAgent} from './state/agent.ts';
-export const agentControls=a=>agentView(observedAgent(a));
+export const agentControls=a=>{
+ const view=agentView(observedAgent(a)),proof=currentExecution(a),turn=failedAuthenticationTurn(proof?.source);
+ const observed=a.authenticationObservation,known=a.provider==='claude'&&view.state==='idle'&&!!turn;
+ const recovered=known&&observed?.sessionId===proof.sessionId&&observed.turnId===turn.id&&observed.available&&observed.loggedIn&&Date.now()-observed.at<observationMaxAge;
+ return {...view,...(known?{authenticationRequired:!recovered,authenticationRecovered:!!recovered}:{}),...(known&&!recovered?{canSend:false,canQueue:false,canSteer:false,sendReason:'Claudeのログイン待ちです。現役PurpleMuxタブで /login を完了してください。'}:{})};
+};
 export function bindAgent(a){for(const k of ['state','lifecycle','activityState','connectionState','canSend','canQueue','canSteer','sendReason','reportPending'])delete a[k];a.agentModel ||= {id:a.id,intent:null,observation:null};return a;}
 export function agentChange(a,event){
  if(!a.agentModel)bindAgent(a);

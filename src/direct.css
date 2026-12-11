@@ -205,3 +205,4 @@ footer{font-variant-numeric:tabular-nums}
 :is(.agent-panel,.dot)[data-state]:is([data-state=unknown],[data-state=send_unknown],[data-state=stop_unknown]){--state-color:#dd93c1}
 .agent-panel[data-state]:is([data-state=stopping],[data-state=deleting],[data-state=delete_failed],[data-state=unknown],[data-state=send_unknown],[data-state=stop_unknown],[data-state=failed],[data-state=interrupted]){box-shadow:none}
 .agent-state-explanation{margin:4px 8px;font-size:12px;line-height:1.5;flex-shrink:0}.agent-state-explanation:empty{display:none}
+:is(.agent-panel,.dot)[data-state][data-state=login_required]{--state-color:#f5bf64;box-shadow:none}

@@ -10,6 +10,7 @@ export function runtimeGate(a){
  if(!a||a.deletedAt||a.deletion||a.runtimeRetiredTo)return status('unavailable','担当を利用できません','','プロフィールで担当を確認してください。');
  if(a.inputEnvelope?.mode!=='startup-v2'||a.runtimeUpgrade?.state==='prepared')return status('migration-required','正式セッションへの移行待ち',a.inputEnvelope?.reason||'runtime-prepared','プロフィールでセッションを切り替えてください。');
  const controls=a.agentModel?agentControls(a):a;
+ if(controls.authenticationRequired)return status('login-required','ログイン待ち','native-authentication-failed','現役PurpleMuxタブで /login を完了してください。');
  if(['terminated','stopping'].includes(controls.state))return status('stopped','担当は停止しています','','担当の再起動が必要です。');
  if(controls.connectionState==='unknown'||controls.state==='unknown')return status('unknown','接続・稼働状態を確認できません','','接続を確認してください。');
  return status('ready','利用可能');

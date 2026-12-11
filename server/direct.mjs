@@ -1,3 +1,4 @@
+import {observeAuthentication} from './authentication-observation.mjs';
 import {closedRuntimeHistory} from './closed-runtime-history.mjs';
 import {projectManaged,ensureProjectWorkspace,prepareProjectAgent,releaseProjectShell,syncProjectNames,syncAgentName,recordProjectProcesses} from './project-workspaces.mjs';
 import {verifyPaneOwnerScript} from './processes.mjs';
@@ -747,12 +748,14 @@ export class DirectAgents {
       const snapshot=await this.runtime(a,s);
       let setupRequired=false;
       if(s.alive&&!s.agentSessionId){const capture=await this.observationPmux(a,'tab','capture','-w',a.workspaceId,a.tabId);setupRequired=/Do you trust|trust this|trust the contents/i.test(capture.content||'');}
+      const authentication=await observeAuthentication(this,a,snapshot,s);
       const roots={agent:a,runs:this.data.runs.filter(r=>r.agentId===a.id)};
       return await this.persist(async()=>{
       assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)),observationGeneration);
       const before=this.observationKey(a,roots.runs);
       if(!a.agentModel)bindAgent(a);
       const freshClaude=a.provider==='claude'&&snapshot.unrecorded===true&&s.alive&&ready(s)&&s.lastEvent?.name==='session-start'&&!s.lastUserMessage&&noCurrentRuntimeSends(a,this.data.runs,s,snapshot,createHash('sha256').update(this.startupInstructions(a)).digest('hex'));
+      a.authenticationObservation=authentication;
       a.error=null;applyExecutionObservation(a,snapshot,s,{host,freshClaude,setupRequired,previousSession:a.observedSessionId});
       a.modelInfo=sessionModel(snapshot,s);
       a.setupRequired=setupRequired;
