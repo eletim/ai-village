@@ -1,3 +1,4 @@
+import {verifyUnstartedCancellation} from './unstarted-cancellation.mjs';
 import {modelOf} from './run-lifecycle.mjs';
 import {projectManaged,managedProjectDeletion} from './project-workspaces.mjs';
 import {agentControls} from './agent-lifecycle.mjs';
@@ -12,6 +13,7 @@ export async function deleteProject(d,id,input){return d.locked('projects',async
  const p=d.project(id);
  if(!input||typeof input!=='object'||Array.isArray(input))fail('削除操作のJSONが必要です',400);
  if(typeof input.operationId!=='string'||!/^[\w-]{8,100}$/.test(input.operationId)||!Number.isInteger(input.revision)||!Array.isArray(input.members)||input.members.some(m=>!m||typeof m.id!=='string'||!Number.isInteger(m.revision)))fail('operationId、revision、確認したmembersが必要です',400);
+ if(input.cancelUnstarted!==undefined&&(!Array.isArray(input.cancelUnstarted)||input.cancelUnstarted.some(id=>typeof id!=='string'||!input.members.some(m=>m.id===id))))fail('cancelUnstartedは確認した未起動登録IDの配列にしてください',400);
  const existing=p.deletion;
  if(existing){
   if(existing.operationId!==input.operationId||existing.revision!==input.revision||key(existing.members)!==key(input.members))fail('削除操作が更新されています。削除予定を再取得して確認してください');
@@ -31,7 +33,7 @@ export async function deleteProject(d,id,input){return d.locked('projects',async
  if(projectManaged(p)){try{await managedProjectDeletion(d,p,'fence');}catch(e){p.deletion.status='partial';p.deletion.workspaceError=e.message;await d.save();return structuredClone(p.deletion);}}
  for(const member of p.deletion.members){
   const a=d.agent(member.id);let error=null;
-  try{await d.stop(a.id,{requireProcessEvidence:true});if(agentControls(a).state!=='terminated')throw Error(a.error||'終了を確認できません');}
+  try{if(input.cancelUnstarted?.includes(a.id)){await d.locked(a.id,async()=>{if(!a.unstartedCancellation){const proof=await verifyUnstartedCancellation(d,a);await d.persist(async()=>{a.unstartedCancellation={...proof,operationId:input.operationId};await d.save();});}});}else {await d.stop(a.id,{requireProcessEvidence:true});if(agentControls(a).state!=='terminated')throw Error(a.error||'終了を確認できません');}}
   catch(e){if(e.persistenceFailure)throw e;error=e.message||'接続・終了結果不明';}
   await d.persist(async()=>{
    p.deletion.remaining=p.deletion.remaining.filter(m=>m.id!==a.id);

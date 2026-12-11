@@ -123,3 +123,13 @@ test('already ended observation cannot bypass fresh ownership verification failu
  const f=await fixture(t);for(const a of f.d.data.agents){a.agentModel={...a.agentModel,intent:null,observation:{connected:true,process:'absent',activity:'unknown',canSteer:false}};a.ownedProcesses=[{pid:123,start:'1'}];a.processVerification={remainingOwned:0};a.terminatedAt=new Date().toISOString();f.present.delete(a.id);}f.offline('a');
  const result=await f.d.deleteProject(f.p.id,f.input());assert.equal(testView(result).status,'partial');assert.equal(f.d.agent('a').deletedAt,undefined);
 });
+
+test('explicit unstarted cancellation verifies absence, preserves uncertainty and deletes only unused registrations',async t=>{
+ const f=await fixture(t),d=f.d;d.data.runs=[];d.data.agents=d.data.agents.map(a=>({id:a.id,name:a.name,projectId:f.p.id,metadataRevision:0,connection:{connectionType:'local'},createdAt:'2026-12-01T00:00:00Z',creationInput:{cwd:'/unused'},cwd:'/unused',error:'creation unknown',agentModel:{id:a.id,intent:'stop',observation:null}}));
+ const original=JSON.stringify(d.data.agents.map(a=>a.agentModel));let stops=0;
+ d.stop=async()=>{stops++;throw Error('must not stop unknown ownership');};d.pmux=async()=>({workspaces:[]});d.execute=async()=>JSON.stringify({absent:true,processesChecked:4,layoutsChecked:2});
+ const x={...f.input(),cancelUnstarted:['a','b']};const r=await d.deleteProject(f.p.id,x);
+ assert.equal(r.status,'deleted');assert.equal(stops,0);assert.equal(JSON.stringify(d.data.agents.map(a=>a.agentModel)),original);
+ assert(d.data.agents.every(a=>a.deletedAt&&a.unstartedCancellation?.kind==='unstarted-registration-cancelled'&&a.error==='creation unknown'&&!a.terminatedAt));
+ assert.deepEqual(await d.deleteProject(f.p.id,x),r);
+});
