@@ -304,7 +304,7 @@ export class DirectAgents {
   // Saved prerequisites only. The exchange still verifies capability, tabs and processes live.
   runtimeAdoptionBlockers(a){
     const blockers=[],add=(code,message,details={})=>blockers.push({code,message,...details});
-    if(a.provider!=='codex'||a.connection.connectionType!=='local'&&!a.managedSlot)add('unsupported-connection','この接続先は同Agent内のセッション交換に未対応です。通常の入力・観測は継続できます');
+    if(!a.managedSlot&&(a.provider!=='codex'||a.connection.connectionType!=='local'))add('unsupported-connection','この接続先は同Agent内のセッション交換に未対応です。通常の入力・観測は継続できます');
     if(latestRetirement(a))add('legacy-retirement','旧履歴の移行判断が残っています。保存資料を確認してください');
     if(!stoppedRuntimeEvidence(a))add('stop-unconfirmed','現在のAgentの停止確認が必要です。状況を確認し、停止権限のある担当が通常の停止操作を行ってください。成果プロセスの終了は交換条件にしていません');
     const runs=this.data.runs.filter(r=>r.agentId===a.id&&(['sent','running'].includes(modelOf(r).state.kind)||modelOf(r).state.outcome==='unconfirmed'));
@@ -374,7 +374,7 @@ export class DirectAgents {
       };
       await absent();
       if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName]))fail('交換前の所有条件が変更されています');
-      const candidate={id:a.id,name:a.name,location:a.location,projectId:a.projectId,workshopId:a.workshopId,connection:structuredClone(a.connection),cwd:a.cwd,provider:a.provider,...(a.villageConnection?{villageConnection:structuredClone(a.villageConnection)}:{})};
+      const candidate={id:a.id,name:a.name,location:a.location,projectId:a.projectId,workshopId:a.workshopId,connection:structuredClone(a.connection),cwd:a.cwd,provider:a.provider,...(a.launchProfile?{launchProfile:structuredClone(a.launchProfile)}:{}),...(a.villageConnection?{villageConnection:structuredClone(a.villageConnection)}:{})};
       bindAgent(candidate);agentChange(candidate,{type:'start',actor:'human'});
       await this.persist(async()=>{a.runtimeUpgrade={state:'creating',operationId:x.operationId,payload,revision:x.revision,at:now(),candidate};a.metadataRevision=(a.metadataRevision||0)+1;await this.save();});
       try{
@@ -407,7 +407,7 @@ export class DirectAgents {
   // Preserve the exact installed contract; new worker sessions use version 4.
   startupInstructions(a){const rules=this.connectionRules(a);return a?.inputEnvelope?.contract===5?rules.startup5():a?.inputEnvelope?.contract===4?rules.startup4():a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();}
   async installInstructions(a){
-    if(a.managedSlot){const p=this.project(a.projectId);const b=await this.pmux(a,'project-workspace','get',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id}));const slot=b?.slots?.[a.managedSlot.id];if(slot?.contractHash!==a.inputEnvelope?.hash)throw Error('Managed contract mismatch');if(a.initialInput&&!slot.launchId&&slot.contractHash===createHash('sha256').update(this.startupInstructions(a)).digest('hex')){a.inputEnvelope.mode='startup-v2';delete a.inputEnvelope.reason;await this.save();}return;}
+    if(a.managedSlot){const p=this.project(a.projectId);const b=await this.pmux(a,'project-workspace','get',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id}));const slot=b?.slots?.[a.managedSlot.id];if(slot?.contractHash!==a.inputEnvelope?.hash||(slot.provider??'codex')!==a.provider||JSON.stringify(slot.launchProfile)!==JSON.stringify(a.launchProfile))throw Error('Managed contract/provider/profile mismatch');if(a.initialInput&&!slot.launchId&&slot.contractHash===createHash('sha256').update(this.startupInstructions(a)).digest('hex')){a.inputEnvelope.mode='startup-v2';delete a.inputEnvelope.reason;await this.save();}return;}
 
     if(a.tabId){
      const observed=await initialInputObservation(this,a);
@@ -521,7 +521,6 @@ export class DirectAgents {
     }
     if(launchProfile)await this.checkCapability(a,'launchProfile');
     const managed=projectManaged(this.data.projects.find(p=>p.id===projectId));
-    if(managed&&(provider!=='codex'||launchProfile))fail('Project workspace supports Codex without launchProfile only');
     const initial=provider==='codex'&&w.connectionType==='local';
     if(initial)await this.checkCapability(a,'initialCodexLaunch');
     await this.persist(async()=>{bindAgent(a);agentChange(a,{type:'start',actor:'human'});this.data.agents.push(a);await this.save();});
@@ -572,8 +571,9 @@ export class DirectAgents {
       }else{delete r.steerTarget;delete r.steeringProvider;delete r.priorInputs;}
     }};
     chooseConversationTarget(baseline);
-    const allowed=snapshot=>launchProfileReady(a)&&(r.steerTarget?this.steeringBoundary(r,a,snapshot):agentControls(a).canSend);
-    if(!launchProfileReady(a)){await this.persist(async()=>{r.queuedReason='launch-profile-unverified';await this.save();});return r;}
+    const profileAllowed=snapshot=>launchProfileReady(a)||!!(a.managedSlot&&a.initialInput&&snapshot.initialInputReady);
+    const allowed=snapshot=>profileAllowed(snapshot)&&(r.steerTarget?this.steeringBoundary(r,a,snapshot):agentControls(a).canSend);
+    if(!profileAllowed(baseline)){await this.persist(async()=>{r.queuedReason='launch-profile-unverified';await this.save();});return r;}
     if(!allowed(baseline)){
       if(r.steerTarget)return blocked('dispatch-boundary-changed','補足対象の実行状態が変わりました。自動送信しません。');
       await this.persist(async()=>{r.queuedReason=agentControls(a).sendReason;await this.save();});return r;
