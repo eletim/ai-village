@@ -82,7 +82,7 @@ export class EventMonitor {
  // Existing SelfCheck tick supplies a low-frequency backstop, no new timer/store.
  refreshExpired(now=Date.now()){
   const due=this.d.data.agents.filter(a=>a.tabId&&a.agentModel?.intent!=='stop'&&this.hosts.get(hostKey(a))?.ready&&!this.running.has(a.id)&&
-   now-(Date.parse(a.lastCheckedAt)||0)>=observationMaxAge-120000).sort((a,b)=>(Date.parse(a.lastCheckedAt)||0)-(Date.parse(b.lastCheckedAt)||0));
+   (now-(Date.parse(a.lastCheckedAt)||0)>=observationMaxAge-120000||a.authenticationObservation&&now-a.authenticationObservation.at>=10000)).sort((a,b)=>(Date.parse(a.lastCheckedAt)||0)-(Date.parse(b.lastCheckedAt)||0));
   // Admit all due reads; HostEvents already bounds concurrent commands per host.
   // A per-tick quota delays admission even while transport capacity is idle.
   for(const a of due)this.invalidate(a.id);

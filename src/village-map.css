@@ -24,3 +24,4 @@ html[data-theme] .village-map-page .villager{background:color-mix(in srgb,var(--
 .villager[data-status]:is([data-status=stopping],[data-status=deleting]){--status-color:var(--unknown)}
 .villager[data-status]:is([data-status=delete_failed],[data-status=failed],[data-status=interrupted]){--status-color:#d26c52}
 .villager[data-status]:is([data-status=unknown],[data-status=send_unknown],[data-status=stop_unknown]){--status-color:var(--unknown)}
+.villager[data-status=login_required]{--status-color:var(--unknown)}

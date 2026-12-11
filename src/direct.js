@@ -1,4 +1,4 @@
-import {agentStatus} from './agent-status.js';
+import {agentStatus,activeTerminalLink} from './agent-status.js';
 import {directSendConfirmation} from './direct-send-confirm.js';
 import {visiblePreview} from './secretary-preview.js';
 import {conversationAlertHTML,answerJobsHTML,conversationTurnHTML,latestAnswerStatuses} from './conversation-status.js';
@@ -264,7 +264,7 @@ function renderBoard(){
   }
   const marker=agentMarker(a,false),currentMarker=card.querySelector('.panel-heading .dot');
   if(card.markerHTML!==marker){currentMarker.outerHTML=marker;card.markerHTML=marker;}
-  const display=agentStatus(a,agentEntries(state,a),state.projects||[]);
+  const display=agentStatus(a,agentEntries(state,a),state.projects||[]),terminalLink=activeTerminalLink(a);
   card.dataset.state=display.state;
   card.dataset.unread=String(!!unread.get(a.id));
   card.dataset.answerComplete=String(a.answerComplete===true);
@@ -279,15 +279,16 @@ function renderBoard(){
   if(!name){name=document.createElement('button');name.type='button';name.className='agent-name';name.dataset.profileAgent=a.id;heading.replaceChildren(name);}
   name.textContent=a.name||'名前未登録';name.setAttribute('aria-label',name.textContent+'のプロフィール');name.setAttribute('aria-haspopup','dialog');
   heading.title='名前を押すとプロフィールを表示します';
-  card.querySelector('.panel-info').innerHTML=`<span class="badge" title="${esc(display.detail)}">${compactStatus(display.label,!state.reviews?.[a.id]?.attention)}</span><span class="location-name">${esc(placeName(a))}</span>${leaderMarker(isProjectLeader(a,state.projects||[]))}${a.terminalUrl?`<a href="${esc(a.terminalUrl)}" target="_blank" rel="noopener" title="PurpleMuxでタブを開く">PurpleMux ↗</a>`:''}`;
-  card.querySelector('.agent-state-explanation').textContent=['stopping','deleting','delete_failed','stop_unknown','send_unknown','unknown','failed'].includes(display.state)?display.detail:'';
+  card.querySelector('.panel-info').innerHTML=`<span class="badge" title="${esc(display.detail)}">${compactStatus(display.label,!state.reviews?.[a.id]?.attention)}</span><span class="location-name">${esc(placeName(a))}</span>${leaderMarker(isProjectLeader(a,state.projects||[]))}${terminalLink?`<a href="${esc(terminalLink)}" target="_blank" rel="noopener" title="PurpleMuxでタブを開く">PurpleMux ↗</a>`:''}`;
+  card.querySelector('.agent-state-explanation').textContent=['stopping','deleting','delete_failed','stop_unknown','send_unknown','unknown','failed','login_required'].includes(display.state)?display.detail:'';
+  if(display.state==='login_required'){const explanation=card.querySelector('.agent-state-explanation');if(terminalLink){const link=document.createElement('a');link.href=terminalLink;link.target='_blank';link.rel='noopener';link.textContent=' 現役PurpleMuxタブでログインする ↗';explanation.append(link);}else explanation.append(' 接続先不明：担当のWorkspace・tab対応を確認してください。');}
   card.querySelector('.current-action').textContent=a.location==='mayor'&&state.capabilities?.secretaryConversations?'':[['busy','waiting_input'].includes(a.state)?a.currentAction:null,display.detail,a.error,a.canSend?null:a.sendReason].filter(Boolean).join(' · ');
   const receipt=pending.get(a.id),known=receipt&&matchingRun(state,a.id,receipt.requestId);
   if(known){
    if(!deliveryUnconfirmed(known))clearSubmittedDraft(a.id,receipt,outbox.get(a.id));
    pending.delete(a.id);outbox.delete(a.id);storeDrafts();
   }
-  updateReportHTML(card.querySelector('.agent-recovery-host'),['deleting','delete_failed','stopping','stop_unknown'].includes(display.state)?'':conversationAlertHTML(a));
+  updateReportHTML(card.querySelector('.agent-recovery-host'),['deleting','delete_failed','stopping','stop_unknown','login_required'].includes(display.state)?'':conversationAlertHTML(a));
   const area=card.querySelector('.runs');
   if(ids.has(a.id)){
    const html=runHTML(a);area.dataset.loading=String(!!state.conversations&&!state.conversations[a.id]);updateReportHTML(area,html);(restoreLogs.get(a.id)||scrolls.get(a.id).loaded)();loadOpenBodies(area);
