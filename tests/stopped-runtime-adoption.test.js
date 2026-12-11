@@ -77,3 +77,32 @@ for(const outcome of ['completed','interrupted','failed'])test('replacement then
  const next=await s.flow.continue({humanRequestId:q.id,workId:queued.workId,revision:q.revision,operationId:randomUUID(),instruction:'Inspect existing effects and continue only the remaining work'},outcome!=='completed');
  assert.equal(next.workId,queued.workId);assert.equal(next.agentId,a.id);assert.equal(next.runModel.retryOf,queued.id);
 });
+
+async function claudeSetup(t){
+ const f=await setup(t,'completed'),{s,a,queued,dir,x}=f;
+ a.provider='claude';a.inputEnvelope={mode:'legacy'};x.preserveClosedHistory=true;
+ queued.runModel={...queued.runModel,state:{kind:'ended',outcome:'unconfirmed',reason:'timeout'}};
+ writeFileSync(join(dir,'.purplemux/workspaces/ws-candidate/claude-prompt.md'),'# purplemux context\nDedicated Claude shell\n');
+ const pmux=s.pmux;
+ s.pmux=async(agent,...args)=>{
+  if(args[0]==='tab'&&args[1]==='create'){f.calls.push(args);return {tabId:'claude-tab',sessionName:'claude-session'};}
+  if(args[1]==='status')return {alive:true,cliState:'idle',agentSessionId:'claude-new-id',lastEvent:{name:'session-start',timestamp:1}};
+  return pmux(agent,...args);
+ };
+ s.runtime=async()=>({sessionId:'claude-new-id',unrecorded:true,inputs:[],turns:[]});
+ return f;
+}
+test('explicit legacy Claude migration preserves unconfirmed records and creates installed contract session once',async t=>{
+ const {s,a,x,queued,calls}=await claudeSetup(t),old=JSON.stringify(queued),requests=JSON.stringify(s.data.requests);
+ const receipt=await s.adoptRuntime(a.id,x);
+ assert.equal(receipt.agentId,a.id);assert.equal(a.tabId,'claude-tab');assert.equal(a.initialInput,undefined);assert.equal(a.inputEnvelope.sessionId,'claude-new-id');
+ assert.equal(a.inputEnvelope.contract,5);assert.equal(receipt.preservedHistory.oldRuns[0].outcome,'unconfirmed');
+ assert.equal(JSON.stringify(queued),old);assert.equal(JSON.stringify(s.data.requests),requests);
+ assert.deepEqual(await s.adoptRuntime(a.id,x),receipt);assert.equal(calls.filter(c=>c[0]==='tab'&&c[1]==='create').length,1);
+});
+test('unknown Claude launch receipt stays pending without duplicate launch',async t=>{
+ const {s,a,x,calls}=await claudeSetup(t),pmux=s.pmux,old=a.workspaceId;
+ s.pmux=async(agent,...args)=>{const result=await pmux(agent,...args);if(args[0]==='tab'&&args[1]==='create')throw Error('response lost');return result;};
+ const receipt=await s.adoptRuntime(a.id,x);assert.equal(receipt.state,'unknown');assert.equal(a.workspaceId,old);
+ assert.deepEqual(await s.adoptRuntime(a.id,x),receipt);assert.equal(calls.filter(c=>c[0]==='tab'&&c[1]==='create').length,1);
+});

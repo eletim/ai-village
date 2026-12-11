@@ -1,3 +1,4 @@
+import {closedRuntimeHistory} from './closed-runtime-history.mjs';
 import {projectManaged,ensureProjectWorkspace,prepareProjectAgent,releaseProjectShell,syncProjectNames,syncAgentName,recordProjectProcesses} from './project-workspaces.mjs';
 import {verifyPaneOwnerScript} from './processes.mjs';
 import {transferWorkPlan,transferWork,endMonitorPlan,endMonitor} from './work-management.mjs';
@@ -324,7 +325,7 @@ export class DirectAgents {
     return {agentId:id,...(connectionAccess?{connectionAccess}:{}),envelope:structuredClone(a.inputEnvelope||{mode:'migration-required'}),requiredContract:startupContract(a),newSessionContract:installContract(a),
       requiresFreshSession:a.inputEnvelope?.mode!=='startup-v2',tracking:tracking.map(r=>({runId:r.id,state:modelOf(r).state.kind,requestId:r.humanRequestId})),
       initialInput:a.initialInput?{state:'awaiting-first-input',repair:{operation:'agents prepare-runtime',agentId:id,revision:a.metadataRevision||0},note:'未起動を照合できる場合だけ契約を再配置します。起動不明には適用しません。'}:null,
-      runtimeAdoption:{blockers:this.runtimeAdoptionBlockers(a),note:'保存事実の診断です。停止前にstop-unconfirmed以外の阻害理由も確認してください。交換時にはrevision・操作状態・書込可否と、接続能力・旧tab/プロセスの不在を再確認します。阻害なしでも交換成功を保証しません。'},
+      runtimeAdoption:{blockers:this.runtimeAdoptionBlockers(a),closedHistoryMigration:(()=>{try{return {eligible:true,...closedRuntimeHistory(this.data,a),option:{preserveClosedHistory:true}};}catch(error){return {eligible:false,reason:error.message};}})(),note:'保存事実の診断です。停止前にstop-unconfirmed以外の阻害理由も確認してください。交換時にはrevision・操作状態・書込可否と、接続能力・旧tab/プロセスの不在を再確認します。阻害なしでも交換成功を保証しません。'},
       legacyRetirement:a.runtimeMigrations?.at(-1)?.legacyRetirement||null,
       retirementHolds:runs.filter(r=>r.queuedReason==='legacy-retirement-held').map(r=>({runId:r.id,workId:r.workId,humanRequestId:r.humanRequestId,reason:r.error})),
       queued:runs.filter(r=>modelOf(r).state.kind==='queued').map(r=>r.id),
@@ -351,7 +352,8 @@ export class DirectAgents {
     }));
   }
   async adoptRuntime(id,x){
-    if(!x||typeof x.operationId!=='string'||! /^[\w-]{8,100}$/.test(x.operationId)||!Number.isInteger(x.revision)||typeof x.handover!=='string'||!x.handover.trim()||x.handover.length>30000||Object.keys(x).some(k=>!['operationId','revision','handover'].includes(k)))fail('同じAgentのセッション交換にはoperationId/revision/handoverを指定してください。別Agentとの交換は廃止しました',400);
+    if(!x||typeof x.operationId!=='string'||! /^[\w-]{8,100}$/.test(x.operationId)||!Number.isInteger(x.revision)||typeof x.handover!=='string'||!x.handover.trim()||x.handover.length>30000||Object.keys(x).some(k=>!['operationId','revision','handover','preserveClosedHistory'].includes(k)))fail('同じAgentのセッション交換にはoperationId/revision/handoverを指定してください。別Agentとの交換は廃止しました',400);
+    if(x.preserveClosedHistory!==undefined&&x.preserveClosedHistory!==true)fail('preserveClosedHistoryはtrueのみ指定できます',400);
     const payload=JSON.stringify(x);
     return this.locked('projects',()=>this.locked(id,async()=>{
       const a=this.agent(id),old=a.runtimeMigrations?.find(m=>m.operationId===x.operationId);
@@ -360,9 +362,10 @@ export class DirectAgents {
       if(pending?.candidate){if(pending.operationId!==x.operationId||pending.payload!==payload)fail('先行するセッション準備の結果を確認してください。新しく作成しません');return structuredClone(pending);}
       this.writableAgent(a);
       if((a.metadataRevision||0)!==x.revision)fail('Agentが更新されています。状態を再確認してください');
-      const blocker=this.runtimeAdoptionBlockers(a)[0];if(blocker)fail(blocker.message);
+      const preservedHistory=x.preserveClosedHistory?closedRuntimeHistory(this.data,a):null;
+      const blocker=this.runtimeAdoptionBlockers(a).find(b=>!preservedHistory||!['unsupported-connection','unresolved-runs'].includes(b.code));if(blocker)fail(blocker.message);
       const workshop=this.data.workshops.find(w=>w.id===a.workshopId);
-      await this.checkCapability(a,'initialCodexLaunch');
+      if(!preservedHistory)await this.checkCapability(a,'initialCodexLaunch');
       const proof=JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName]);
       const absent=async()=>{
         const checkTabs=async()=>{const {tabs}=await this.pmux(a,'tab','list','-w',a.workspaceId);
@@ -388,13 +391,30 @@ export class DirectAgents {
         if(!tab?.sessionName)throw Error('新しい未使用shellの所有を確認できません');
         const url=new URL(workshop.baseUrl);url.searchParams.set('workspace',ws.id);url.searchParams.set('tab',tab.tabId);
         Object.assign(candidate,{tabId:tab.tabId,sessionName:tab.sessionName,initialInput:{shellTabId:tab.tabId,sessionName:tab.sessionName},terminalUrl:url.href});
+        if(preservedHistory){
+          const launched=await this.pmux(candidate,'tab','create','-w',ws.id,'-n',candidate.name,'-t','claude-code',...(candidate.launchProfile?['--launch-profile',JSON.stringify(candidate.launchProfile)]:[]));
+          if(!launched?.tabId||!launched.sessionName)throw Error('Claude起動受付を確認できません');
+          Object.assign(candidate,{tabId:launched.tabId,sessionName:launched.sessionName});delete candidate.initialInput;
+          url.searchParams.set('tab',launched.tabId);candidate.terminalUrl=url.href;await this.save();
+          let ready=false;
+          for(let i=0;i<120;i++){
+            const status=await this.pmux(candidate,'tab','status','-w',ws.id,launched.tabId);
+            if(status.alive&&status.cliState==='idle'&&status.agentSessionId&&status.lastEvent?.name==='session-start'&&!status.lastUserMessage&&!status.permissionRequest){
+              const native=await this.runtime(candidate,status);
+              if(native.sessionId===status.agentSessionId&&native.unrecorded===true&&!native.incompleteTail&&!native.inputs.length&&!native.turns.length){candidate.runtime=status;candidate.inputEnvelope.sessionId=status.agentSessionId;ready=true;break;}
+            }
+            await new Promise(resolve=>setTimeout(resolve,250));
+          }
+          if(!ready)throw Error('新Claudeの未入力session-startを確認できません');
+        }
         }
         await absent();
         if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName])||!currentRuntimeWorkplaceAllowed(a,this.data.workshops.find(w=>w.id===a.workshopId)))throw Error('交換前の所有・接続条件が変化しました');
+        if(preservedHistory&&JSON.stringify(closedRuntimeHistory(this.data,a))!==JSON.stringify(preservedHistory))throw Error('旧履歴が更新されています');
         return await this.persist(async()=>{
           const keys=['managedSlot','workspaceId','initialTabId','tabId','sessionName','terminalUrl','runtime','observedSessionId','inputEnvelope','initialInput','modelInfo','setupRequired','ownedProcesses','processVerification','terminatedAt','lastCheckedAt','nativeTurns','launchReceipt','launchEvidence','contractVerifiedSessionId','secretaryGuideSeen'];
           const fields=o=>Object.fromEntries(keys.filter(k=>o[k]!==undefined).map(k=>[k,structuredClone(o[k])]));
-          const record={operationId:x.operationId,payload,at:now(),agentId:id,generation:a.metadataRevision,oldRuntime:fields(a),newRuntime:fields(candidate),handover:x.handover,closedExecutions:this.data.runs.filter(r=>r.agentId===id&&this.data.requests.some(q=>q.requestGraph.nodes.some(w=>w.currentRunId===r.id))&&r.runModel?.state.kind==='ended'&&['normal','failed','interrupted'].includes(r.runModel.state.outcome)&&r.runModel.state.reason==='native-terminal').map(r=>({runId:r.id,outcome:r.runModel.state.outcome,factsDigest:createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')})),requestContexts:this.data.requests.flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id).map(w=>({humanRequestId:q.id,workId:w.id})))};
+          const record={...(preservedHistory?{preservedHistory}:{}),operationId:x.operationId,payload,at:now(),agentId:id,generation:a.metadataRevision,oldRuntime:fields(a),newRuntime:fields(candidate),handover:x.handover,closedExecutions:this.data.runs.filter(r=>r.agentId===id&&this.data.requests.some(q=>q.requestGraph.nodes.some(w=>w.currentRunId===r.id))&&r.runModel?.state.kind==='ended'&&['normal','failed','interrupted'].includes(r.runModel.state.outcome)&&r.runModel.state.reason==='native-terminal').map(r=>({runId:r.id,outcome:r.runModel.state.outcome,factsDigest:createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')})),requestContexts:this.data.requests.flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id).map(w=>({humanRequestId:q.id,workId:w.id})))};
           for(const key of keys)delete a[key];Object.assign(a,fields(candidate));a.agentModel=candidate.agentModel;a.nativeTurns=[];delete a.error;delete a.steerTarget;
           a.runtimeUpgrade={state:'adopted',operationId:x.operationId};(a.runtimeMigrations||=[]).push(record);await this.save();return structuredClone(record);
         });
