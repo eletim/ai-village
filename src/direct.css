@@ -199,3 +199,9 @@ footer{font-variant-numeric:tabular-nums}
 
 /* Human-facing unread completion overrides runtime/wait colour, never shape. */
 .agent-panel[data-state][data-answer-complete=true],.dot[data-state][data-answer-complete=true]{--state-color:#22c55e}
+/* Lifecycle warnings take precedence over old completion/review highlights. */
+:is(.agent-panel,.dot)[data-state]:is([data-state=stopping],[data-state=deleting]){--state-color:#e6ac4f}
+:is(.agent-panel,.dot)[data-state]:is([data-state=delete_failed],[data-state=failed],[data-state=interrupted]){--state-color:#f08c77}
+:is(.agent-panel,.dot)[data-state]:is([data-state=unknown],[data-state=send_unknown],[data-state=stop_unknown]){--state-color:#dd93c1}
+.agent-panel[data-state]:is([data-state=stopping],[data-state=deleting],[data-state=delete_failed],[data-state=unknown],[data-state=send_unknown],[data-state=stop_unknown],[data-state=failed],[data-state=interrupted]){box-shadow:none}
+.agent-state-explanation{margin:4px 8px;font-size:12px;line-height:1.5;flex-shrink:0}.agent-state-explanation:empty{display:none}
