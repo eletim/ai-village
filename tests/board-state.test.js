@@ -49,3 +49,8 @@ test('visualState: a finished Agent whose native turns are all withheld (report 
  assert.equal(visualState(agent,[{id:'old',state:'completed',sessionId:'old-session'}]),'idle');
  assert.equal(visualState(agent,[{id:'f',state:'failed',sessionId:'s'}]),'idle');
 });
+
+test('deleted registrations stay archived even if their preserved lifecycle is stopping or unknown',()=>{
+ const agents=[{id:'live',state:'idle'},{id:'pending',state:'stopping'},{id:'cancelled',state:'stopping',deletedAt:'2026-12-11T00:00:00Z'},{id:'historic',state:'unknown',deletedAt:'2026-12-01T00:00:00Z'}];
+ const saved=JSON.stringify(agents);assert.deepEqual(orderedAgents(agents).map(a=>a.id),['live','pending']);assert.equal(JSON.stringify(agents),saved);
+});
