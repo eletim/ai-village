@@ -23,7 +23,7 @@ except Exception:print(json.dumps({'available':False}))
 export const failedAuthenticationTurn=snapshot=>{const t=snapshot?.turns?.at(-1);return snapshot?.available&&!snapshot.incompleteTail&&t?.state==='failed'&&t.error==='authentication_failed'?t:null;};
 export async function observeAuthentication(d,a,snapshot,status){
  const t=failedAuthenticationTurn(snapshot);
- if(a.provider!=='claude'||!t||!status.alive||status.cliState!=='idle'||status.agentSessionId!==snapshot.sessionId)return null;
+ if(a.provider!=='claude'||!t||!status.alive||!['idle','ready-for-review'].includes(status.cliState)||status.agentSessionId!==snapshot.sessionId)return null;
  const old=a.authenticationObservation;
  if(old?.sessionId===snapshot.sessionId&&old.turnId===t.id&&Date.now()-old.at<10000)return old;
  let v;try{v=JSON.parse(await d.execute(a,['python3','-c',authenticationStatusScript,snapshot.sessionId]));}catch{v={available:false};}
