@@ -1,3 +1,4 @@
+import {projectManaged,ensureProjectWorkspace,prepareProjectAgent,releaseProjectShell,syncProjectNames,syncAgentName,recordProjectProcesses} from './project-workspaces.mjs';
 import {verifyPaneOwnerScript} from './processes.mjs';
 import {transferWorkPlan,transferWork,endMonitorPlan,endMonitor} from './work-management.mjs';
 import {recordStopObservation} from './agent-lifecycle.mjs';
@@ -186,7 +187,7 @@ export class DirectAgents {
     await this.save();
     return {...current,unreviewed:false,attention:false,attentionRequestIds:[]};
   }));}
-  discovery(){return {agents:this.data.agents.filter(a=>!a.deletedAt).map(a=>({...agentIdentity(a),leaderForProjects:this.data.projects.filter(p=>p.leaderAgentId===a.id&&!p.deletedAt).map(p=>p.id),projectId:a.projectId||null,projectName:this.data.projects.find(p=>p.id===a.projectId)?.name||null,metadataRevision:a.metadataRevision||0,displayOrder:a.displayOrder??null})),projects:structuredClone(this.data.projects.filter(p=>!p.deletedAt)),workshops:structuredClone(this.data.workshops),management:{workshopConnection:'PUT /api/direct/workshops/:id {villageConnection:{url?,cliPath,authFile?}|null}; SSH next-session connection only; never include credentials; existing runtimes unchanged',workshopPattern:'PUT /api/direct/workshops/:id {iconPattern:[none|line|diamond x8]}; null resets to stable default; omitted fields preserved',help:'node scripts/village.mjs help',agentUpdate:'PUT /api/direct/agents/:id {revision,name?,projectId?,displayOrder?:integer|null}',projects:'POST /api/direct/projects {requestId,name}; PUT /api/direct/projects/:id {revision,name?,externalNotifications?:boolean (external delivery only; no replay),suspended?:boolean,displayOrder?:integer|null (display only)}',projectDelete:'GET /api/direct/projects/:id/delete-plan; POST /api/direct/projects/:id/delete {operationId,revision,members}; deletes all member Agents, retry same operation on partial result',namePolicy:'村の表示名のみ変更。PurpleMuxのラベル、ID、セッション、接続先は維持。',requests:{help:'node scripts/village.mjs help',list:'GET /api/direct/requests',get:'POST /api/direct/requests/get {humanRequestId}',operations:'delegate / results / finish: POST /api/direct/requests/:operation',policy:'人間の依頼ごとに通知権1枚。正式delegateで親子を登録し、委任なしはnative正常終了、委任ありは子結果を確認後のfinishとnative正常終了で全体完了。生PurpleMux送信・旧runを自動関連付けしない。'}}};}
+  discovery(){return {agents:this.data.agents.filter(a=>!a.deletedAt).map(a=>({...agentIdentity(a),leaderForProjects:this.data.projects.filter(p=>p.leaderAgentId===a.id&&!p.deletedAt).map(p=>p.id),projectId:a.projectId||null,projectName:this.data.projects.find(p=>p.id===a.projectId)?.name||null,metadataRevision:a.metadataRevision||0,displayOrder:a.displayOrder??null})),projects:structuredClone(this.data.projects.filter(p=>!p.deletedAt)),workshops:structuredClone(this.data.workshops),management:{workshopConnection:'PUT /api/direct/workshops/:id {villageConnection:{url?,cliPath,authFile?}|null}; SSH next-session connection only; never include credentials; existing runtimes unchanged',workshopPattern:'PUT /api/direct/workshops/:id {iconPattern:[none|line|diamond x8]}; null resets to stable default; omitted fields preserved',help:'node scripts/village.mjs help',agentUpdate:'PUT /api/direct/agents/:id {revision,name?,projectId?,displayOrder?:integer|null}',projects:'POST /api/direct/projects {requestId,name}; PUT /api/direct/projects/:id {revision,name?,externalNotifications?:boolean (external delivery only; no replay),suspended?:boolean,displayOrder?:integer|null (display only)}',projectDelete:'GET /api/direct/projects/:id/delete-plan; POST /api/direct/projects/:id/delete {operationId,revision,members}; deletes all member Agents, retry same operation on partial result',namePolicy:'管理ProjectはWorkspace/担当タブ名へ同期。旧方式は村表示名のみ。ID・セッションは維持。',requests:{help:'node scripts/village.mjs help',list:'GET /api/direct/requests',get:'POST /api/direct/requests/get {humanRequestId}',operations:'delegate / results / finish: POST /api/direct/requests/:operation',policy:'人間の依頼ごとに通知権1枚。正式delegateで親子を登録し、委任なしはnative正常終了、委任ありは子結果を確認後のfinishとnative正常終了で全体完了。生PurpleMux送信・旧runを自動関連付けしない。'}}};}
   project(id){return this.data.projects.find(p=>p.id===id)||fail('Projectがありません',404);}
   projectDeletePlan(id){return deletionPlan(this,id);}
   deleteProject(id,input){return deleteProject(this,id,input);}
@@ -201,7 +202,19 @@ export class DirectAgents {
   agentDeleting(a){return !!(a.deletion||a.deletedAt||this.data.projects.find(p=>p.id===a.projectId)?.deletion);}
   writableAgent(a){if(a.secretaryHandover)fail('引継ぎ済みの旧秘書です');if(a.runtimeRetiredTo)fail('旧ランタイム保管用Agentです。新規依頼は移行先を使用してください');if(this.agentDeleting(a))fail('所属Projectは削除処理中または削除済みです');return a;}
   validName(name){if(typeof name!=='string'||!name.trim()||name.length>120)fail('名前を1〜120文字で指定してください',400);return name.trim();}
-  async putProject(input,id){return this.locked('projects',()=>this.persist(async()=>{
+  async putProject(input,id){return this.locked('projects',async()=>{
+    const p=await this.putProjectRecord(input,id);
+    if(projectManaged(p)){
+      if(!id){
+        try{const w=this.data.workshops.find(w=>w.connectionType==='local'&&w.workplaces?.length);
+          if(!w)throw Error('Project workspace requires a configured local workshop');
+          await ensureProjectWorkspace(this,this.project(p.id),{connection:w,cwd:w.workplaces[0]});
+        }catch(e){await this.persist(async()=>{this.project(p.id).workspaceError=e.message;await this.save();});}
+      }else if('name' in input)await syncProjectNames(this,this.project(p.id));
+    }
+    return structuredClone(this.project(p.id));
+  });}
+  async putProjectRecord(input,id){return this.persist(async()=>{
     if('pinned' in input)fail('先頭固定は廃止されました。表示順を指定してください',400);
     if(id){
       const p=this.writableProject(id);
@@ -217,15 +230,16 @@ export class DirectAgents {
       Object.assign(p,{name,...enabledAfter,...('externalNotifications' in input?{externalNotifications:input.externalNotifications}:{}),...('leaderAgentId' in input?{leaderAgentId:input.leaderAgentId}:{}),...('displayOrder' in input?{displayOrder:input.displayOrder}:{}),...('suspended' in input?{suspended:input.suspended}:{}),revision:p.revision+1,updatedAt:now()});
       await this.save();return {...p};
     }
+    if(input.workspaceMode!==undefined&&!['project','legacy'].includes(input.workspaceMode))fail('workspaceModeはprojectまたはlegacyです',400);
     const name=this.validName(input.name);
     if(typeof input.requestId!=='string'||! /^[\w-]{8,100}$/.test(input.requestId))fail('requestIdが必要です',400);
     const old=this.data.projects.find(p=>p.requestId===input.requestId);
-    if(old){if(old.initialName!==name)fail('requestIdの再利用です');return {...old};}
+    if(old){if(old.initialName!==name||input.workspaceMode&&input.workspaceMode!==(old.workspaceMode||'legacy'))fail('requestIdの再利用です');return {...old};}
     if(this.data.projects.some(p=>!p.deletedAt&&p.name===name))fail('同名のProjectがあります');
-    const p={id:randomUUID(),requestId:input.requestId,initialName:name,name,revision:0,createdAt:now()};
+    const p={id:randomUUID(),requestId:input.requestId,initialName:name,name,revision:0,createdAt:now(),...(input.workspaceMode==='project'?{workspaceMode:'project'}:{})};
     await this.projectGuides.initialize(p);
     this.data.projects.push(p);await this.save();return {...p};
-  }));}
+  });}
   async reorder(input){return this.locked('projects',()=>this.persist(async()=>{
     const {kind,id,targetId,position,revision,targetRevision,projectId}=input;
     if(!['projects','agents'].includes(kind)||!['before','after'].includes(position)||typeof id!=='string'||typeof targetId!=='string'||id===targetId)fail('並び替えの対象と位置が不正です',400);
@@ -254,7 +268,8 @@ export class DirectAgents {
       await this.save();return this.projectGuides.get(id);
     });
   });}
-  async updateAgent(id,input){return this.locked('projects',()=>this.locked(id,()=>this.persist(async()=>{
+  async updateAgent(id,input){const a=await this.updateAgentRecord(id,input);if('name' in input)await syncAgentName(this,this.agent(id));return {...a,...(this.agent(id).nameSyncError?{nameSyncError:this.agent(id).nameSyncError}:{})};}
+  async updateAgentRecord(id,input){return this.locked('projects',()=>this.locked(id,()=>this.persist(async()=>{
     const a=this.writableAgent(this.agent(id)),revision=a.metadataRevision||0;
     if(!Number.isInteger(input.revision)||input.revision!==revision)fail('Agentが更新されています。再読込してください');
     if(Object.keys(input).some(k=>!['revision','name','projectId','displayOrder'].includes(k))||(!('name' in input)&&!('projectId' in input)&&!('displayOrder' in input)))fail('名前、Project所属またはdisplayOrderを指定してください',400);
@@ -262,6 +277,7 @@ export class DirectAgents {
     if('name' in input)patch.name=this.validName(input.name);
     if('projectId' in input&&input.projectId!==a.projectId&&this.conversations.pendingForAgent(a.id))fail('未完了の会話配送・仕事がある秘書はProjectを変更できません');
     // A Project's leader reference must stay inside that Project. Release it explicitly first.
+    if('projectId' in input&&input.projectId!==a.projectId&&(a.managedSlot||projectManaged(this.data.projects.find(p=>p.id===input.projectId))))fail('Managed Project transfer requires a stopped-generation migration plan');
     if('projectId' in input&&input.projectId!==a.projectId){const led=this.data.projects.filter(p=>!p.deletedAt&&p.leaderAgentId===a.id);if(led.length)fail('Projectのリーダーに設定されています。先にリーダーを解除してから所属を変更してください: '+led.map(p=>p.name||p.id).join(', '));}
     if('projectId' in input){if(input.projectId!==null)this.writableProject(input.projectId);patch.projectId=input.projectId;if(input.projectId!==a.projectId)patch.displayOrder=null;}
     if('displayOrder' in input){if(input.displayOrder!==null&&!Number.isSafeInteger(input.displayOrder))fail('displayOrderは安全な整数またはnullです',400);if(!(patch.projectId===undefined?a.projectId:patch.projectId))fail('Project所属が必要です',400);patch.displayOrder=input.displayOrder;}
@@ -288,7 +304,7 @@ export class DirectAgents {
   // Saved prerequisites only. The exchange still verifies capability, tabs and processes live.
   runtimeAdoptionBlockers(a){
     const blockers=[],add=(code,message,details={})=>blockers.push({code,message,...details});
-    if(a.provider!=='codex'||a.connection.connectionType!=='local')add('unsupported-connection','この接続先は同Agent内のセッション交換に未対応です。通常の入力・観測は継続できます');
+    if(a.provider!=='codex'||a.connection.connectionType!=='local'&&!a.managedSlot)add('unsupported-connection','この接続先は同Agent内のセッション交換に未対応です。通常の入力・観測は継続できます');
     if(latestRetirement(a))add('legacy-retirement','旧履歴の移行判断が残っています。保存資料を確認してください');
     if(!stoppedRuntimeEvidence(a))add('stop-unconfirmed','現在のAgentの停止確認が必要です。状況を確認し、停止権限のある担当が通常の停止操作を行ってください。成果プロセスの終了は交換条件にしていません');
     const runs=this.data.runs.filter(r=>r.agentId===a.id&&(['sent','running'].includes(modelOf(r).state.kind)||modelOf(r).state.outcome==='unconfirmed'));
@@ -358,10 +374,11 @@ export class DirectAgents {
       };
       await absent();
       if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName]))fail('交換前の所有条件が変更されています');
-      const candidate={id:a.id,name:a.name,location:a.location,projectId:a.projectId,workshopId:a.workshopId,connection:structuredClone(a.connection),cwd:a.cwd,provider:a.provider};
+      const candidate={id:a.id,name:a.name,location:a.location,projectId:a.projectId,workshopId:a.workshopId,connection:structuredClone(a.connection),cwd:a.cwd,provider:a.provider,...(a.villageConnection?{villageConnection:structuredClone(a.villageConnection)}:{})};
       bindAgent(candidate);agentChange(candidate,{type:'start',actor:'human'});
       await this.persist(async()=>{a.runtimeUpgrade={state:'creating',operationId:x.operationId,payload,revision:x.revision,at:now(),candidate};a.metadataRevision=(a.metadataRevision||0)+1;await this.save();});
       try{
+        if(a.managedSlot){await prepareProjectAgent(this,candidate);}else{
         const ws=await this.pmux(candidate,'workspace','create','--cwd',candidate.cwd,'--name',`AI村 ${a.name} · ${id} · session ${a.metadataRevision}`);
         if(!ws.id||!ws.initialTab?.tabId)throw Error('workspaceの作成受付を確認できません');
         await this.persist(async()=>{Object.assign(candidate,{workspaceId:ws.id,initialTabId:ws.initialTab.tabId});await this.save();});
@@ -371,10 +388,11 @@ export class DirectAgents {
         if(!tab?.sessionName)throw Error('新しい未使用shellの所有を確認できません');
         const url=new URL(workshop.baseUrl);url.searchParams.set('workspace',ws.id);url.searchParams.set('tab',tab.tabId);
         Object.assign(candidate,{tabId:tab.tabId,sessionName:tab.sessionName,initialInput:{shellTabId:tab.tabId,sessionName:tab.sessionName},terminalUrl:url.href});
+        }
         await absent();
         if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName])||!currentRuntimeWorkplaceAllowed(a,this.data.workshops.find(w=>w.id===a.workshopId)))throw Error('交換前の所有・接続条件が変化しました');
         return await this.persist(async()=>{
-          const keys=['workspaceId','initialTabId','tabId','sessionName','terminalUrl','runtime','observedSessionId','inputEnvelope','initialInput','modelInfo','setupRequired','ownedProcesses','processVerification','terminatedAt','lastCheckedAt','nativeTurns','launchReceipt','launchEvidence','contractVerifiedSessionId','secretaryGuideSeen'];
+          const keys=['managedSlot','workspaceId','initialTabId','tabId','sessionName','terminalUrl','runtime','observedSessionId','inputEnvelope','initialInput','modelInfo','setupRequired','ownedProcesses','processVerification','terminatedAt','lastCheckedAt','nativeTurns','launchReceipt','launchEvidence','contractVerifiedSessionId','secretaryGuideSeen'];
           const fields=o=>Object.fromEntries(keys.filter(k=>o[k]!==undefined).map(k=>[k,structuredClone(o[k])]));
           const record={operationId:x.operationId,payload,at:now(),agentId:id,generation:a.metadataRevision,oldRuntime:fields(a),newRuntime:fields(candidate),handover:x.handover,closedExecutions:this.data.runs.filter(r=>r.agentId===id&&this.data.requests.some(q=>q.requestGraph.nodes.some(w=>w.currentRunId===r.id))&&r.runModel?.state.kind==='ended'&&['normal','failed','interrupted'].includes(r.runModel.state.outcome)&&r.runModel.state.reason==='native-terminal').map(r=>({runId:r.id,outcome:r.runModel.state.outcome,factsDigest:createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')})),requestContexts:this.data.requests.flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id).map(w=>({humanRequestId:q.id,workId:w.id})))};
           for(const key of keys)delete a[key];Object.assign(a,fields(candidate));a.agentModel=candidate.agentModel;a.nativeTurns=[];delete a.error;delete a.steerTarget;
@@ -389,6 +407,8 @@ export class DirectAgents {
   // Preserve the exact installed contract; new worker sessions use version 4.
   startupInstructions(a){const rules=this.connectionRules(a);return a?.inputEnvelope?.contract===5?rules.startup5():a?.inputEnvelope?.contract===4?rules.startup4():a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();}
   async installInstructions(a){
+    if(a.managedSlot){const p=this.project(a.projectId);const b=await this.pmux(a,'project-workspace','get',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id}));const slot=b?.slots?.[a.managedSlot.id];if(slot?.contractHash!==a.inputEnvelope?.hash)throw Error('Managed contract mismatch');if(a.initialInput&&!slot.launchId&&slot.contractHash===createHash('sha256').update(this.startupInstructions(a)).digest('hex')){a.inputEnvelope.mode='startup-v2';delete a.inputEnvelope.reason;await this.save();}return;}
+
     if(a.tabId){
      const observed=await initialInputObservation(this,a);
      if(!observed?.snapshot?.initialInputReady||this.data.runs.some(r=>r.agentId===a.id&&['sent','running'].includes(modelOf(r).state.kind)))throw Error('実行済みまたは不明なセッションへ起動契約を再インストールできません');
@@ -403,6 +423,7 @@ export class DirectAgents {
   }
   async verifyInstructions(a){
     if(a.inputEnvelope?.mode!=='startup-v2')return;
+    if(a.managedSlot){await this.installInstructions(a);return;}
     // The CLI reads the prompt file only when it (re)starts. Once the file was verified for the
     // session that is still running, a later rewrite of the file (e.g. PurpleMux regenerating it)
     // says nothing about that session. A session change is downgraded in observe()
@@ -499,11 +520,14 @@ export class DirectAgents {
       await checkRemoteConnection(this,a);
     }
     if(launchProfile)await this.checkCapability(a,'launchProfile');
+    const managed=projectManaged(this.data.projects.find(p=>p.id===projectId));
+    if(managed&&(provider!=='codex'||launchProfile))fail('Project workspace supports Codex without launchProfile only');
     const initial=provider==='codex'&&w.connectionType==='local';
     if(initial)await this.checkCapability(a,'initialCodexLaunch');
     await this.persist(async()=>{bindAgent(a);agentChange(a,{type:'start',actor:'human'});this.data.agents.push(a);await this.save();});
     return this.locked(a.id,async()=>{
       try{
+        if(managed){await prepareProjectAgent(this,a);return a;}
         // Every non-idempotent mutation is preceded by a durable intent. Never retry.
         const ws=await this.pmux(a,'workspace','create','--cwd',cwd,'--name',`AI村 ${a.location==='mayor'?agentPlaceName(a):'工房（'+agentPlaceName(a)+'）'} · ${a.name} · ${a.id}`);
         if(!ws.id||!ws.initialTab?.tabId)throw Error('workspace応答の識別情報が不足しています');
@@ -859,10 +883,13 @@ export class DirectAgents {
       if(target&&a.ownedProcesses){const generation=JSON.parse(await this.execute(a,['python3','-c',verifyPaneOwnerScript,a.sessionName,JSON.stringify(a.ownedProcesses)]));if(generation.matches!==true)throw Error('停止対象のprocess世代が所有記録と一致しません');}
       if(target&&!a.ownedProcesses){const owned=JSON.parse(await this.execute(a,['python3','-c',captureProcessesScript,a.sessionName]));await this.persist(async()=>{a.ownedProcesses=owned;await this.save();});}
       if(a.ownedProcesses&&(!Array.isArray(a.ownedProcesses)||!a.ownedProcesses.length))throw Error('所有プロセスの記録が不正です');
+      if(target)await recordProjectProcesses(this,a);
       if(target)await this.execute(a,['purplemux','tab','close','-w',a.workspaceId,a.tabId]);
       const remaining=await this.pmux(a,'tab','list','-w',a.workspaceId);
       if(remaining.tabs.some(t=>t.tabId===a.tabId))throw Error('tab remains');
       const verification=a.ownedProcesses?JSON.parse(await this.execute(a,['python3','-c',stopProcessesScript,JSON.stringify(a.ownedProcesses),a.cwd,'[]','--owned-only'])):null;
+      if(a.ownedProcesses&&verification?.remainingOwned!==0)throw Error('所有プロセスの終了を確認できません');
+      await releaseProjectShell(this,a);
       await this.persist(async()=>{
       if(verification)a.processVerification=verification;
       if(a.ownedProcesses&&a.processVerification?.remainingOwned!==0)throw Error('所有プロセスの終了を確認できません');

@@ -21,7 +21,7 @@ export async function initialInputObservation(d,a){
   }
  }
  const rejected=evidence?.state==='failed-before-launch'&&!evidence.receipt&&!evidence.stages?.['runtime-intent']&&!evidence.stages?.['spawn-intent'];
- const ready=(!evidence||rejected)&&!tabs.some(t=>t.agentProviderId||['codex-cli','claude-code'].includes(t.type||t.panelType));
+ const ready=(!evidence||rejected)&&(!!a.managedSlot||!tabs.some(t=>t.agentProviderId||['codex-cli','claude-code'].includes(t.type||t.panelType)));
  return {evidence,r,status:{alive:true,cliState:ready?'idle':'unknown',agentSessionId:null},snapshot:{available:ready,initialInputReady:ready,unrecorded:true,sessionId:null,fileIdentity:null,cursor:0,inputs:[],turns:[]}};
 }
 export function applyInitialObservation(a,observation){
@@ -41,7 +41,7 @@ export function applyInitialObservation(a,observation){
 export function reserveInitialInput(a,r,body){
  if(!a.initialInput)return;
  const previousRunId=a.initialInput.runId;
- r.initialLaunch={operationId:r.id,workspaceId:a.workspaceId,tabId:'tab-relay-'+r.id,runId:r.id,body,contractHash:a.inputEnvelope.hash,
+ r.initialLaunch={...(a.managedSlot?{projectSlot:a.managedSlot.id}:{}),operationId:r.id,workspaceId:a.workspaceId,tabId:'tab-relay-'+r.id,runId:r.id,body,contractHash:a.inputEnvelope.hash,
   owner:{shellTabId:a.initialInput.shellTabId,shellSessionName:a.initialInput.sessionName,...(previousRunId?{previousOperationId:previousRunId}:{})}};
  if(hash(body)!==r.inputCorrelation.digest)throw Error('Initial body fingerprint mismatch');
  a.initialInput.runId=r.id;

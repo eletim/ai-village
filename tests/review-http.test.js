@@ -21,7 +21,7 @@ test('real Agent view HTTP validates revision, persists across restart and does 
   assert.equal((await post(key)).status,200);assert.equal((await post(key)).status,200);
   assert.equal((await(await fetch(base+'/api/direct')).json()).reviews[agentId].unreviewed,false);
   const write=async(path,body,method='POST')=>fetch(base+'/api/direct'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const projectResponse=await write('/projects',{requestId:'http-project-1',name:'Explicit Project'});assert.equal(projectResponse.status,201);const project=await projectResponse.json();
+  const projectResponse=await write('/projects',{requestId:'http-project-1',name:'Explicit Project',workspaceMode:'legacy'});assert.equal(projectResponse.status,201);const project=await projectResponse.json();
   assert.equal((await write('/agents/'+agentId,{revision:0,name:'New display',projectId:project.id},'PUT')).status,200);
   assert.equal((await write('/agents/'+agentId,{revision:0,name:'Lost update'},'PUT')).status,409);
   const discovery=await(await fetch(base+'/api/direct/agents')).json();assert.equal(discovery.agents[0].projectName,'Explicit Project');assert.ok(discovery.management.help);
