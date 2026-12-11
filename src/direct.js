@@ -338,7 +338,7 @@ function renderBoard(){
  layoutBoard();if(restoreScroll!==null)$('#agents').scrollTop=restoreScroll;renderHistory();syncSelection();
 }
 function placeTitle(id){if(isProject(id))return (state.projects||[]).find(p=>p.id===id.slice(8))?.name||'Project';return id==='all'?'':id==='mayor'?'秘書':id==='unassigned'?'所属未登録':'工房（'+(state.workshops.find(w=>w.id===id)?.name||'未登録')+'）';}
-function groupTitle(id,page){return placeTitle(id)+(id!=='all'&&page>0?` (${page+1})`:'');}
+function groupTitle(id,page){const p=isProject(id)?(state.projects||[]).find(p=>p.id===id.slice(8)):null;const note=p?.deletion?'（削除未完了）':p?.workspaceError?'（準備未完了）':p?.workspaceBindings?.some(b=>b.nameError)?'（名称同期未完了）':'';return placeTitle(id)+note+(id!=='all'&&page>0?` (${page+1})`:'');}
 function agentMarker(a,sidebar=true){
  const stateName=visualState(a,agentEntries(state,a));
  return statusIcon(a,{projects:state.projects||[],mode:displayPreferences().iconMode,workshops:state.workshops,state:stateName,stateLabel:labels[stateName]||stateName,answerComplete:a.answerComplete===true,attention:!!state.reviews?.[a.id]?.attention,unread:!!unread.get(a.id),sidebar});
@@ -551,11 +551,11 @@ function openProjects(){
  const f=$('#project-form');options(f.elements.id,[{id:'',name:'新規作成'},...orderedProjects(state.projects||[]).map(p=>({...p,name:p.name+(p.suspended?'（休止中）':'')}))]);f.elements.id.value='';f.elements.name.value='';$('#delete-project').disabled=true;delete f.dataset.requestId;$('#projects-dialog').showModal();
 }
 $('#project-form [name=id]').onchange=()=>{const f=$('#project-form'),p=(state.projects||[]).find(p=>p.id===f.elements.id.value);f.elements.name.value=p?.name||'';projectRevision=p?.revision||0;$('#delete-project').disabled=!p;delete f.dataset.requestId;};
-$('#project-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;f.dataset.requestId ||= newRequestId();action(f,async()=>{const id=f.elements.id.value;await api('/projects'+(id?'/'+id:''),{name:f.elements.name.value,revision:projectRevision,requestId:f.dataset.requestId},id?'PUT':'POST');$('#projects-dialog').close();});};
+$('#project-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;f.dataset.requestId ||= newRequestId();action(f,async()=>{const id=f.elements.id.value;const saved=await api('/projects'+(id?'/'+id:''),{name:f.elements.name.value,revision:projectRevision,requestId:f.dataset.requestId,...(!id?{workspaceMode:'project'}:{})},id?'PUT':'POST');if(saved.workspaceError)throw Error('Projectは保存されましたがWorkspaceの準備は未完了です: '+saved.workspaceError);if(saved.workspaceBindings?.some(b=>b.nameError))throw Error('Project名は保存されましたがWorkspace名の同期は未完了です');$('#projects-dialog').close();});};
 let projectDeletePlan=null,projectDeleteInput=null;
 function renderProjectDeletion(result){
  const remaining=result?.remaining||[];
- $('#project-delete-status').textContent=result?(result.status==='deleted'?'Projectと所属Agentを削除しました。':`削除は未完了です。残り ${remaining.length} 人。終了確認済みのAgentは再度終了しません。`):'';
+ $('#project-delete-status').textContent=result?(result.status==='deleted'?'Projectの削除を確認しました。':`削除は未完了です。残り ${remaining.length} 人。${result.workspaceError||''} Workspaceの削除確認を含めて未完了です。`):'';
  $('#project-delete-members').replaceChildren(...projectDeletePlan.members.map(m=>{const li=document.createElement('li'),pending=remaining.find(r=>r.id===m.id);li.textContent=m.name+' · '+m.id+' — '+(result?(pending?pending.error:'終了確認済み'):(labels[m.state]||m.state));return li;}));
  $('#confirm-project-delete').textContent=result?'残りを再試行':'削除';
  $('#project-delete-dialog [data-close]').textContent=result?'閉じる':'キャンセル';
@@ -567,7 +567,7 @@ async function openProjectDeletion(id,source){
  if(!source.open||generation!==deletePlanGeneration)return;
  projectDeletePlan=plan;
  projectDeleteInput={operationId:plan.deletion?.operationId||newRequestId(),revision:plan.revision,members:plan.members.map(m=>({id:m.id,revision:m.revision}))};
- $('#project-delete-name').textContent='プロジェクト：'+plan.name;
+ $('#project-delete-name').textContent='プロジェクト：'+plan.name+(plan.workspaceBindings?.length?' — '+plan.workspaceBindings.length+'か所のWorkspaceと管理端末を削除します。履歴・作業ファイルは保持します。':'');
  renderProjectDeletion(plan.deletion);source.close();$('#project-delete-dialog').showModal();
 }
 for(const id of ['projects-dialog','project-actions-dialog'])$('#'+id).addEventListener('close',()=>{deletePlanGeneration++;});

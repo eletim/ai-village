@@ -40,7 +40,7 @@ test('conversation HTTP: authority, durable job, in-flight return, restart and h
  const finish=async(r,op)=>{const q=await request(r.humanRequestId);const body={humanRequestId:q.id,workId:r.workId,runId:r.id,revision:q.revision,operationId:op,inputs:q.requestGraph.nodes.find(n=>n.id===r.workId).inbox.filter(i=>!i.handledBy&&!i.retiredBy&&i.attempts.includes(r.id)).map(i=>i.id),results:[]};const receipt=await post('/requests/finish',body);assert.equal(receipt.status,200);return body;};
  try{
   await start();
-  const project=(await post('/projects',{requestId:'conversation-project',name:'Conversation HTTP'})).body;
+  const project=(await post('/projects',{requestId:'conversation-project',name:'Conversation HTTP',workspaceMode:'legacy'})).body;
   for(const a of agents){const res=await fetch(base+'/api/direct/agents/'+a.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:0,projectId:project.id})});assert.equal(res.status,200);}
   const setLeader=await fetch(base+'/api/direct/projects/'+project.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:project.revision,leaderAgentId:agents[1].id})});assert.equal(setLeader.status,200);
   const human=await post('/agents/'+agents[0].id+'/runs',{mode:'conversation',requestId:'conversation-human',instruction:'テスト成果を作ってください。'});assert.equal(human.status,200);
