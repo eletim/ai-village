@@ -37,3 +37,9 @@ test('formal dispatch remains unsent on auth failure and sends one new input aft
  const r=await s.send(a.id,{requestId:'login-wait-test',instruction:'Harmless diagnostic only'});assert.equal(f.sent.length,0);assert.equal(r.runModel.state.kind,'queued');
  loggedIn=true;a.authenticationObservation.at=0;await s.tick();assert.equal(f.sent.length,1);assert.equal(r.runModel.state.kind,'sent');assert.equal(native.turns[0].state,'failed');
 });
+
+test('ready-for-review native terminal uses read-only auth recovery probe; busy state does not',async()=>{
+ const {a,s,snap}=fixture();let calls=0;const d={execute:async()=>{calls++;return '{"available":true,"loggedIn":false}';}};
+ const observed=await observeAuthentication(d,a,snap,{...s,cliState:'ready-for-review'});assert.equal(observed.available,true);assert.equal(observed.loggedIn,false);assert.equal(calls,1);
+ assert.equal(await observeAuthentication(d,a,snap,{...s,cliState:'busy'}),null);assert.equal(calls,1);
+});
