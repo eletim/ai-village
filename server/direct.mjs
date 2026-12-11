@@ -875,11 +875,18 @@ export class DirectAgents {
     const a=this.agent(id);if(agentControls(a).state==='terminated'&&!requireProcessEvidence)return a;
     if(!a.tabId)fail('tab識別情報がないため、PurpleMuxで確認してください');
     const {tabs}=await this.pmux(a,'tab','list','-w',a.workspaceId);
-    const target=tabs.find(t=>t.tabId===a.tabId);
+    let target=tabs.find(t=>t.tabId===a.tabId);
     if(target&&target.sessionName!==a.sessionName)fail('tabの識別情報が一致しません');
     await this.persist(async()=>{if(needsStopIntent(a))agentChange(a,{type:'stop',actor:'human'});await this.save();});
     try{
       if(requireProcessEvidence&&!target&&!a.ownedProcesses)throw Error('tabがなく所有プロセスを照合できません。手動確認が必要です');
+      if(target&&a.managedSlot&&a.ownedProcesses){
+        const absence=JSON.parse(await this.execute(a,['python3','-c',verifyAbsentProcessesScript,JSON.stringify(a.ownedProcesses)]));
+        if(absence.absent===true&&absence.checked===a.ownedProcesses.length){
+          const p=this.project(a.projectId);await this.pmux(a,'project-workspace','prune-runtime',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id,slotId:a.managedSlot.id}));
+          const after=await this.pmux(a,'tab','list','-w',a.workspaceId);if(after.tabs.some(t=>t.tabId===a.tabId))throw Error('Stale runtime tab remains');target=null;
+        }
+      }
       if(target&&a.ownedProcesses){const generation=JSON.parse(await this.execute(a,['python3','-c',verifyPaneOwnerScript,a.sessionName,JSON.stringify(a.ownedProcesses)]));if(generation.matches!==true)throw Error('停止対象のprocess世代が所有記録と一致しません');}
       if(target&&!a.ownedProcesses){const owned=JSON.parse(await this.execute(a,['python3','-c',captureProcessesScript,a.sessionName]));await this.persist(async()=>{a.ownedProcesses=owned;await this.save();});}
       if(a.ownedProcesses&&(!Array.isArray(a.ownedProcesses)||!a.ownedProcesses.length))throw Error('所有プロセスの記録が不正です');
