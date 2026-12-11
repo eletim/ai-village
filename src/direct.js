@@ -282,7 +282,7 @@ function renderBoard(){
   card.querySelector('.panel-info').innerHTML=`<span class="badge" title="${esc(display.detail)}">${compactStatus(display.label,!state.reviews?.[a.id]?.attention)}</span><span class="location-name">${esc(placeName(a))}</span>${leaderMarker(isProjectLeader(a,state.projects||[]))}${terminalLink?`<a href="${esc(terminalLink)}" target="_blank" rel="noopener" title="PurpleMuxでタブを開く">PurpleMux ↗</a>`:''}`;
   card.querySelector('.agent-state-explanation').textContent=['stopping','deleting','delete_failed','stop_unknown','send_unknown','unknown','failed','login_required'].includes(display.state)?display.detail:'';
   if(display.state==='login_required'){const explanation=card.querySelector('.agent-state-explanation');if(terminalLink){const link=document.createElement('a');link.href=terminalLink;link.target='_blank';link.rel='noopener';link.textContent=' 現役PurpleMuxタブでログインする ↗';explanation.append(link);}else explanation.append(' 接続先不明：担当のWorkspace・tab対応を確認してください。');}
-  card.querySelector('.current-action').textContent=a.location==='mayor'&&state.capabilities?.secretaryConversations?'':[['busy','waiting_input'].includes(a.state)?a.currentAction:null,display.detail,a.error,a.canSend?null:a.sendReason].filter(Boolean).join(' · ');
+  card.querySelector('.current-action').textContent=a.location==='mayor'&&state.capabilities?.secretaryConversations?'':[['busy','waiting_input'].includes(a.state)?a.currentAction:null,a.error,display.state==='login_required'?null:a.canSend?null:a.sendReason].filter(Boolean).join(' · ');
   const receipt=pending.get(a.id),known=receipt&&matchingRun(state,a.id,receipt.requestId);
   if(known){
    if(!deliveryUnconfirmed(known))clearSubmittedDraft(a.id,receipt,outbox.get(a.id));
