@@ -1,3 +1,4 @@
+import {preservedFreshSession} from './closed-runtime-history.mjs';
 import {latestRetirement,retiredFreshSession} from './legacy-retirement.mjs';
 import {createHash} from 'node:crypto';
 import {launchProfileReady} from './launch-profile.mjs';
@@ -17,6 +18,7 @@ export function adoptionFreshProof(a,b,runs,snapshot){
  return {version:1,oldIdentity:identity(a),newIdentity:identity(b),oldSends:old.map(r=>({id:r.id,digest:digest(record(r))})),startupEvent:structuredClone(b.runtime.lastEvent)};
 }
 export function noCurrentRuntimeSends(a,runs,status,snapshot,contractHash){
+ if(a.runtimeMigrations?.at(-1)?.preservedHistory)return preservedFreshSession(a,runs,status,snapshot,contractHash);
  if(latestRetirement(a))return retiredFreshSession(a,runs,status,snapshot,contractHash);
  const old=sends(a,runs),m=a.runtimeMigrations?.at(-1),p=m?.freshProof;
  if(!old.length&&!p)return true; // unchanged ordinary fresh-session rule
