@@ -842,6 +842,6 @@ $('#suspended-projects').addEventListener('toggle',()=>{try{localStorage.setItem
 bindRequestComposition({state:()=>state,api,refresh,newId:newRequestId});
 
 $('#terminal-links-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;action(f,async()=>{await api('/terminal-links',{mode:f.elements.mode.value},'PUT');delete f.dataset.edited;$('#terminal-links-saved').textContent='保存しました';});};
-$('#manage-dialog').addEventListener('toggle',()=>{if($('#manage-dialog').open){delete $('#terminal-links-form').dataset.edited;$('#terminal-links-form').elements.mode.value=state?.terminalLinkSettings?.mode||'ip';}});
+$('#manage').addEventListener('click',()=>{delete $('#terminal-links-form').dataset.edited;$('#terminal-links-form').elements.mode.value=state?.terminalLinkSettings?.mode||'ip';});
 
 $('#terminal-links-form select').onchange=()=>{$('#terminal-links-form').dataset.edited='true';$('#terminal-links-saved').textContent='';};
