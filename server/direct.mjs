@@ -1,3 +1,4 @@
+import {discoverTerminalHosts,terminalLink} from './terminal-links.mjs';
 import {observeAuthentication} from './authentication-observation.mjs';
 import {closedRuntimeHistory} from './closed-runtime-history.mjs';
 import {projectManaged,ensureProjectWorkspace,prepareProjectAgent,releaseProjectShell,syncProjectNames,syncAgentName,recordProjectProcesses} from './project-workspaces.mjs';
@@ -133,6 +134,7 @@ export class DirectAgents {
     }
     for(const p of this.data.projects)if(!p.deletedAt)await this.projectGuides.initialize(p);
     this.data.conversations ||= [];
+    this.terminalHosts=await discoverTerminalHosts();
     this.flow.init();this.conversations.init();
     migrateNotificationReviews(this.data,humanProjection(this.data));
     await this.save();
@@ -144,7 +146,12 @@ export class DirectAgents {
     // Completion emphasis follows the existing revision-bound read receipt.
     // Semantic notification eligibility is shared with delivery; no runtime-idle gate.
     const live=new Map(this.data.agents.map(a=>[a.id,a]));
-    return {...this.presentationCache,agents:this.presentationCache.agents.map(a=>({...a,answerComplete:a.answerComplete===true&&this.presentationCache.reviews[a.id]?.unreviewed===true,...publicAgentState(live.get(a.id))})),notification:this.notifier.status()};
+    return {...this.presentationCache,terminalLinkSettings:{mode:this.data.terminalLinkSettings?.mode||'ip'},agents:this.presentationCache.agents.map(a=>({...a,answerComplete:a.answerComplete===true&&this.presentationCache.reviews[a.id]?.unreviewed===true,...publicAgentState(live.get(a.id)),...terminalLink(a,this.data.terminalLinkSettings?.mode||'ip',this.terminalHosts)})),notification:this.notifier.status()};
+  }
+  async setTerminalLinks({mode}){
+    if(!['ip','magicdns'].includes(mode))fail('リンク方式はipまたはmagicdnsです',400);
+    const hosts=await discoverTerminalHosts();
+    return this.persist(async()=>{this.terminalHosts=hosts;this.data.terminalLinkSettings={mode};await this.save();return {mode,hosts};});
   }
   snapshot(){return structuredClone(this.presentation());}
   reviewStates(view=humanProjection(this.data)){

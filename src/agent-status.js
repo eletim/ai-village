@@ -23,6 +23,7 @@ export function agentStatus(a,entries=[],projects=[],online=true){
 }
 
 export function activeTerminalLink(a){
+ if(Object.hasOwn(a,'terminalLink'))return a.terminalLink;
  if(!a.workspaceId||!a.tabId||a.deletedAt)return null;
  try{const url=new URL(a.terminalUrl||a.connection?.baseUrl);if(!['http:','https:'].includes(url.protocol)||url.username||url.password)return null;url.searchParams.set('workspace',a.workspaceId);url.searchParams.set('tab',a.tabId);return url.href;}catch{return null;}
 }
