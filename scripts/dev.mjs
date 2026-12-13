@@ -115,6 +115,7 @@ const handleRequest = async (req, res) => {
         }
         if(req.method==='POST'&&pathname==='/api/direct/human/self-check'){if(['pause','resume'].includes(input.action)){await direct.persist(async()=>{direct.data.selfCheckPaused=input.action==='pause';await direct.save();});direct.selfCheck.pause(input.action==='pause');}else if(input.action!=='check')return json(res,400,{error:'未知の操作です'});if(input.action!=='pause')await direct.selfCheck.comprehensive();return json(res,200,direct.selfCheck.snapshot());}
         if(req.method==='POST' && pathname==='/api/direct/notifications/test'){if(input.agentId)direct.agent(input.agentId);return json(res,200,await notifier.test(input.agentId));}
+        if(req.method==='PUT' && pathname==='/api/direct/terminal-links')return json(res,200,await direct.setTerminalLinks(input));
         if(req.method==='POST' && pathname==='/api/direct/workshops')return json(res,201,await direct.putWorkshop(input));
         const workshop=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})$/);
         if(req.method==='PUT' && workshop)return json(res,200,await direct.putWorkshop(input,workshop[1]));

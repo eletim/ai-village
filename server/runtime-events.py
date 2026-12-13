@@ -46,6 +46,15 @@ def parse_event(db,provider,x,offset):
  elif provider=='claude':
   if x.get('isSidechain'):return
   uid=x.get('uuid');parent=x.get('parentUuid');m=x.get('message',{});content=m.get('content',[])
+  # CLI-local /login is not a model turn or a transport input. Only recognize
+  # the exact CLI envelope; stdout must be chained to that known local command.
+  body=text(content)
+  local_login=x.get('entrypoint')=='cli' and isinstance(content,str) and re.fullmatch(r'<command-name>\s*/login\s*</command-name>\s*<command-message>login</command-message>\s*<command-args>\s*</command-args>',body.strip())
+  local_output=x.get('entrypoint')=='cli' and isinstance(content,str) and db.get('local-command',parent) and re.fullmatch(r'<local-command-stdout>[\s\S]*</local-command-stdout>',body.strip())
+  if x.get('type')=='user' and uid and (local_login or local_output):
+   db.put('local-command',uid,{'kind':'login'})
+   if db.parent(parent):db.parent(uid,db.parent(parent))
+   return
   # Compaction summaries are written as plain user lines (isMeta false in Claude Code 2.1.3xx); they continue the current turn, never start one.
   if x.get('type')=='user' and (x.get('isCompactSummary') or x.get('isVisibleInTranscriptOnly')):
    if uid and db.current:db.parent(uid,db.parent(db.current) or db.current)
