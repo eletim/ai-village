@@ -149,3 +149,15 @@ test('Codex transport crossing a completed target binds only the adjacent explic
  assert.equal(correlate(r,s).state,'completed');assert.equal(correlate(r,s).turnId,'next');
  for(const change of [x=>x.turns[0].state='running',x=>x.turns[0].completionOffset=31,x=>x.turns.splice(1,0,{id:'foreign',state:'completed'}),x=>x.inputs[0].source='event',x=>x.inputs[0].explicitTurn=false,x=>x.inputs.push({...x.inputs[0],id:'duplicate',offset:31}),x=>x.sessionId='other',x=>x.fileIdentity='replaced',x=>x.more=true]){const n=structuredClone(s);change(n);assert.equal(correlate(r,n).state,'unknown');}
 });
+test('CLI local login envelopes do not create work turns or end real running work',async t=>{
+ const home=await mkdtemp(join(tmpdir(),'claude-login-'));t.after(()=>rm(home,{recursive:true,force:true}));
+ const root=join(home,'.claude/projects/test');await mkdir(root,{recursive:true});const sid='11111111-2222-3333-4444-555555555555';
+ const user=(uuid,parentUuid,content)=>({type:'user',uuid,parentUuid,entrypoint:'cli',message:{content}});
+ const login=(id,parent)=>[user(id,parent,'<command-name>/login</command-name>\n<command-message>login</command-message>\n<command-args></command-args>'),user(id+'-out',id,'<local-command-stdout>Login successful</local-command-stdout>')];
+ const rows=[user('input',null,'real work'),{type:'assistant',uuid:'answer',parentUuid:'input',message:{stop_reason:'end_turn',content:[{type:'text',text:'done'}]}},...login('login','answer')];
+ const read=()=>JSON.parse(execFileSync('python3',['-c',runtimeScript,'claude',sid],{env:{...process.env,HOME:home}}));
+ const save=()=>writeFile(join(root,sid+'.jsonl'),rows.map(JSON.stringify).join('\n')+'\n');
+ await save();let s=read();assert.equal(s.turns.length,1);assert.equal(s.inputs.length,1);assert.equal(s.turns[0].state,'completed');
+ rows.push(user('busy','login-out','new real work'),...login('login2','busy'));await save();s=read();assert.equal(s.turns.length,2);assert.equal(s.turns.at(-1).state,'running');
+ rows.push(user('quoted','login2-out','Please explain <command-name>/login</command-name>'),user('orphan','quoted','<local-command-stdout>Login successful</local-command-stdout>'));await save();s=read();assert.equal(s.turns.length,4);assert.equal(s.inputs.length,4);
+});

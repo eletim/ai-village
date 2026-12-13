@@ -1,3 +1,4 @@
+import {agentStatus,activeTerminalLink} from './agent-status.js';
 import {directSendConfirmation} from './direct-send-confirm.js';
 import {visiblePreview} from './secretary-preview.js';
 import {conversationAlertHTML,answerJobsHTML,conversationTurnHTML,latestAnswerStatuses} from './conversation-status.js';
@@ -251,7 +252,7 @@ function renderBoard(){
   profileViewer.update(a,state.projects||[]);
   let card=cards.get(a.id);
   if(!card){card=document.createElement('article');card.className='agent-panel';card.id='agent-'+a.id;card.setAttribute('aria-labelledby','heading-'+a.id);card.tabIndex=0;card.hidden=true;
-   card.innerHTML=`<div class="panel-heading"><span class="dot"></span><h2></h2><span class="request-attention"></span><span class="unread-badge"></span><button data-zoom="${esc(a.id)}" title="このAgentを拡大" aria-label="このAgentを拡大">⤢</button><button data-manage-agent="${esc(a.id)}" title="Agentの操作" aria-label="Agentの操作">…</button></div><div class="panel-info"></div><p class="current-action"></p><div class="agent-recovery-host"></div><div class="runs" tabindex="0" aria-label="会話履歴"></div><form data-send="${esc(a.id)}"><select name="requestTarget" aria-label="依頼・補足先" hidden><option value="">新しい依頼</option></select><textarea name="instruction" aria-label="このAgentに直接指示" placeholder="" maxlength="16000" rows="1"></textarea><button type="submit">送信</button><button type="button" data-reconcile="${esc(a.id)}" hidden>送信結果を確認</button><div class="legacy-addressed-input" hidden><p></p><button type="button" data-remove-scope>宛先指定を解除して本文を残す</button></div><div class="travel-slot"></div></form>`;
+   card.innerHTML=`<div class="panel-heading"><span class="dot"></span><h2></h2><span class="request-attention"></span><span class="unread-badge"></span><button data-zoom="${esc(a.id)}" title="このAgentを拡大" aria-label="このAgentを拡大">⤢</button><button data-manage-agent="${esc(a.id)}" title="Agentの操作" aria-label="Agentの操作">…</button></div><div class="panel-info"></div><p class="agent-state-explanation"></p><p class="current-action"></p><div class="agent-recovery-host"></div><div class="runs" tabindex="0" aria-label="会話履歴"></div><form data-send="${esc(a.id)}"><select name="requestTarget" aria-label="依頼・補足先" hidden><option value="">新しい依頼</option></select><textarea name="instruction" aria-label="このAgentに直接指示" placeholder="" maxlength="16000" rows="1"></textarea><button type="submit">送信</button><button type="button" data-reconcile="${esc(a.id)}" hidden>送信結果を確認</button><div class="legacy-addressed-input" hidden><p></p><button type="button" data-remove-scope>宛先指定を解除して本文を残す</button></div><div class="travel-slot"></div></form>`;
    const input=card.querySelector('textarea');input.value=drafts.get(a.id)||'';card.autogrow=autogrowInput(input,{panel:card});
    travelEditors.set(a.id,travelComposer(card.querySelector('.travel-slot'),travelDrafts.get(a.id)||[],value=>{travelDrafts.set(a.id,value);storeDrafts();}));
    fileEditors.set(a.id,attachmentComposer({host:card.querySelector('.travel-slot'),key:'agent:'+a.id,supported:()=>!!state?.capabilities?.attachments}));
@@ -263,7 +264,8 @@ function renderBoard(){
   }
   const marker=agentMarker(a,false),currentMarker=card.querySelector('.panel-heading .dot');
   if(card.markerHTML!==marker){currentMarker.outerHTML=marker;card.markerHTML=marker;}
-  card.dataset.state=visualState(a,agentEntries(state,a));
+  const display=agentStatus(a,agentEntries(state,a),state.projects||[]),terminalLink=activeTerminalLink(a);
+  card.dataset.state=display.state;
   card.dataset.unread=String(!!unread.get(a.id));
   card.dataset.answerComplete=String(a.answerComplete===true);
   card.dataset.attention=String(!!state.reviews?.[a.id]?.attention);
@@ -277,14 +279,16 @@ function renderBoard(){
   if(!name){name=document.createElement('button');name.type='button';name.className='agent-name';name.dataset.profileAgent=a.id;heading.replaceChildren(name);}
   name.textContent=a.name||'名前未登録';name.setAttribute('aria-label',name.textContent+'のプロフィール');name.setAttribute('aria-haspopup','dialog');
   heading.title='名前を押すとプロフィールを表示します';
-  card.querySelector('.panel-info').innerHTML=`<span class="badge">${compactStatus(labels[visualState(a,agentEntries(state,a))]||a.state,!state.reviews?.[a.id]?.attention)}</span><span class="location-name">${esc(placeName(a))}</span>${leaderMarker(isProjectLeader(a,state.projects||[]))}${a.terminalUrl?`<a href="${esc(a.terminalUrl)}" target="_blank" rel="noopener" title="PurpleMuxでタブを開く">PurpleMux ↗</a>`:''}`;
-  card.querySelector('.current-action').textContent=a.location==='mayor'&&state.capabilities?.secretaryConversations?'':[['busy','waiting_input'].includes(a.state)?a.currentAction:null,a.error,a.canSend?null:a.sendReason].filter(Boolean).join(' · ');
+  card.querySelector('.panel-info').innerHTML=`<span class="badge" title="${esc(display.detail)}">${compactStatus(display.label,!state.reviews?.[a.id]?.attention)}</span><span class="location-name">${esc(placeName(a))}</span>${leaderMarker(isProjectLeader(a,state.projects||[]))}${terminalLink?`<a href="${esc(terminalLink)}" target="_blank" rel="noopener" title="PurpleMuxでタブを開く">PurpleMux ↗</a>`:`<span>${esc(a.terminalLinkReason||'接続先不明')}</span>`}`;
+  card.querySelector('.agent-state-explanation').textContent=['stopping','deleting','delete_failed','stop_unknown','send_unknown','unknown','failed','login_required'].includes(display.state)?display.detail:'';
+  if(display.state==='login_required'){const explanation=card.querySelector('.agent-state-explanation');if(terminalLink){const link=document.createElement('a');link.href=terminalLink;link.target='_blank';link.rel='noopener';link.textContent=' 現役PurpleMuxタブでログインする ↗';explanation.append(link);}else explanation.append(' 接続先不明：担当のWorkspace・tab対応を確認してください。');}
+  card.querySelector('.current-action').textContent=a.location==='mayor'&&state.capabilities?.secretaryConversations?'':[['busy','waiting_input'].includes(a.state)?a.currentAction:null,a.error,display.state==='login_required'?null:a.canSend?null:a.sendReason].filter(Boolean).join(' · ');
   const receipt=pending.get(a.id),known=receipt&&matchingRun(state,a.id,receipt.requestId);
   if(known){
    if(!deliveryUnconfirmed(known))clearSubmittedDraft(a.id,receipt,outbox.get(a.id));
    pending.delete(a.id);outbox.delete(a.id);storeDrafts();
   }
-  updateReportHTML(card.querySelector('.agent-recovery-host'),conversationAlertHTML(a));
+  updateReportHTML(card.querySelector('.agent-recovery-host'),['deleting','delete_failed','stopping','stop_unknown','login_required'].includes(display.state)?'':conversationAlertHTML(a));
   const area=card.querySelector('.runs');
   if(ids.has(a.id)){
    const html=runHTML(a);area.dataset.loading=String(!!state.conversations&&!state.conversations[a.id]);updateReportHTML(area,html);(restoreLogs.get(a.id)||scrolls.get(a.id).loaded)();loadOpenBodies(area);
@@ -338,10 +342,10 @@ function renderBoard(){
  layoutBoard();if(restoreScroll!==null)$('#agents').scrollTop=restoreScroll;renderHistory();syncSelection();
 }
 function placeTitle(id){if(isProject(id))return (state.projects||[]).find(p=>p.id===id.slice(8))?.name||'Project';return id==='all'?'':id==='mayor'?'秘書':id==='unassigned'?'所属未登録':'工房（'+(state.workshops.find(w=>w.id===id)?.name||'未登録')+'）';}
-function groupTitle(id,page){return placeTitle(id)+(id!=='all'&&page>0?` (${page+1})`:'');}
+function groupTitle(id,page){const p=isProject(id)?(state.projects||[]).find(p=>p.id===id.slice(8)):null;const note=p?.deletion?'（削除未完了）':p?.workspaceError?'（準備未完了）':p?.workspaceBindings?.some(b=>b.nameError)?'（名称同期未完了）':'';return placeTitle(id)+note+(id!=='all'&&page>0?` (${page+1})`:'');}
 function agentMarker(a,sidebar=true){
- const stateName=visualState(a,agentEntries(state,a));
- return statusIcon(a,{projects:state.projects||[],mode:displayPreferences().iconMode,workshops:state.workshops,state:stateName,stateLabel:labels[stateName]||stateName,answerComplete:a.answerComplete===true,attention:!!state.reviews?.[a.id]?.attention,unread:!!unread.get(a.id),sidebar});
+ const display=agentStatus(a,agentEntries(state,a),state.projects||[]),stateName=display.state;
+ return statusIcon(a,{projects:state.projects||[],mode:displayPreferences().iconMode,workshops:state.workshops,state:stateName,stateLabel:[display.label,display.detail].filter(Boolean).join(' · '),answerComplete:a.answerComplete===true,attention:!!state.reviews?.[a.id]?.attention,unread:!!unread.get(a.id),sidebar});
 }
 function agentDot(a){return agentMarker(a);}
 function renderPlaces(){
@@ -551,11 +555,11 @@ function openProjects(){
  const f=$('#project-form');options(f.elements.id,[{id:'',name:'新規作成'},...orderedProjects(state.projects||[]).map(p=>({...p,name:p.name+(p.suspended?'（休止中）':'')}))]);f.elements.id.value='';f.elements.name.value='';$('#delete-project').disabled=true;delete f.dataset.requestId;$('#projects-dialog').showModal();
 }
 $('#project-form [name=id]').onchange=()=>{const f=$('#project-form'),p=(state.projects||[]).find(p=>p.id===f.elements.id.value);f.elements.name.value=p?.name||'';projectRevision=p?.revision||0;$('#delete-project').disabled=!p;delete f.dataset.requestId;};
-$('#project-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;f.dataset.requestId ||= newRequestId();action(f,async()=>{const id=f.elements.id.value;await api('/projects'+(id?'/'+id:''),{name:f.elements.name.value,revision:projectRevision,requestId:f.dataset.requestId},id?'PUT':'POST');$('#projects-dialog').close();});};
+$('#project-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;f.dataset.requestId ||= newRequestId();action(f,async()=>{const id=f.elements.id.value;const saved=await api('/projects'+(id?'/'+id:''),{name:f.elements.name.value,revision:projectRevision,requestId:f.dataset.requestId,...(!id?{workspaceMode:'project'}:{})},id?'PUT':'POST');if(saved.workspaceError)throw Error('Projectは保存されましたがWorkspaceの準備は未完了です: '+saved.workspaceError);if(saved.workspaceBindings?.some(b=>b.nameError))throw Error('Project名は保存されましたがWorkspace名の同期は未完了です');$('#projects-dialog').close();});};
 let projectDeletePlan=null,projectDeleteInput=null;
 function renderProjectDeletion(result){
  const remaining=result?.remaining||[];
- $('#project-delete-status').textContent=result?(result.status==='deleted'?'Projectと所属Agentを削除しました。':`削除は未完了です。残り ${remaining.length} 人。終了確認済みのAgentは再度終了しません。`):'';
+ $('#project-delete-status').textContent=result?(result.status==='deleted'?'Projectの削除を確認しました。':`削除は未完了です。残り ${remaining.length} 人。${result.workspaceError||''} Workspaceの削除確認を含めて未完了です。`):'';
  $('#project-delete-members').replaceChildren(...projectDeletePlan.members.map(m=>{const li=document.createElement('li'),pending=remaining.find(r=>r.id===m.id);li.textContent=m.name+' · '+m.id+' — '+(result?(pending?pending.error:'終了確認済み'):(labels[m.state]||m.state));return li;}));
  $('#confirm-project-delete').textContent=result?'残りを再試行':'削除';
  $('#project-delete-dialog [data-close]').textContent=result?'閉じる':'キャンセル';
@@ -567,7 +571,7 @@ async function openProjectDeletion(id,source){
  if(!source.open||generation!==deletePlanGeneration)return;
  projectDeletePlan=plan;
  projectDeleteInput={operationId:plan.deletion?.operationId||newRequestId(),revision:plan.revision,members:plan.members.map(m=>({id:m.id,revision:m.revision}))};
- $('#project-delete-name').textContent='プロジェクト：'+plan.name;
+ $('#project-delete-name').textContent='プロジェクト：'+plan.name+(plan.workspaceBindings?.length?' — '+plan.workspaceBindings.length+'か所のWorkspaceと管理端末を削除します。履歴・作業ファイルは保持します。':'');
  renderProjectDeletion(plan.deletion);source.close();$('#project-delete-dialog').showModal();
 }
 for(const id of ['projects-dialog','project-actions-dialog'])$('#'+id).addEventListener('close',()=>{deletePlanGeneration++;});
@@ -607,6 +611,7 @@ document.addEventListener('click',async e=>{
   });
 });
 function render(){
+ if(!$('#terminal-links-form').dataset.edited)$('#terminal-links-form').elements.mode.value=state.terminalLinkSettings?.mode||'ip';
 
  $('#workshops').innerHTML=state.workshops.map(w=>`<div class="workshop"><strong>${esc(w.name)}</strong><div class="meta">${w.connectionType==='local'?'ローカル（村長PC）':'SSH · '+esc(w.sshHost)}</div><button class="secondary" data-edit="${esc(w.id)}">編集</button></div>`).join('')||'<p>工房を登録してください。</p>';
  options($('#agent-form [name=workshopId]'),state.workshops);if(!$('#agent-dialog').open)projectOptions($('#agent-form [name=projectId]'));places();
@@ -835,3 +840,8 @@ try{$('#suspended-projects').open=localStorage.getItem('village-suspended-open')
 $('#suspended-projects').addEventListener('toggle',()=>{try{localStorage.setItem('village-suspended-open',String($('#suspended-projects').open));}catch{}});
 
 bindRequestComposition({state:()=>state,api,refresh,newId:newRequestId});
+
+$('#terminal-links-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;action(f,async()=>{await api('/terminal-links',{mode:f.elements.mode.value},'PUT');delete f.dataset.edited;$('#terminal-links-saved').textContent='保存しました';});};
+$('#manage').addEventListener('click',()=>{delete $('#terminal-links-form').dataset.edited;$('#terminal-links-form').elements.mode.value=state?.terminalLinkSettings?.mode||'ip';});
+
+$('#terminal-links-form select').onchange=()=>{$('#terminal-links-form').dataset.edited='true';$('#terminal-links-saved').textContent='';};
