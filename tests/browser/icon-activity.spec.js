@@ -1,7 +1,7 @@
 import {mapSnapshot} from '../../server/map-view.mjs';
 import {test,expect,notifySnapshot} from './helpers/change-events.js';
 function fixture(){
- const agents=['running','ongoing','idle','login','error'].map(id=>({id,name:id,location:'workshop',workshopId:'w',connection:{},state:id==='running'?'busy':id==='error'?'unknown':'idle',authenticationRequired:id==='login',canSend:id==='ongoing'||id==='idle',answerComplete:true,nativeTurns:[{id:'t-'+id,state:'completed'}]}));
+ const agents=['running','ongoing','idle','login','error'].map(id=>({id,name:id,ongoingWork:id==='ongoing',location:'workshop',workshopId:'w',connection:{},state:id==='running'?'busy':id==='error'?'unknown':'idle',authenticationRequired:id==='login',canSend:id==='ongoing'||id==='idle',answerComplete:true,nativeTurns:[{id:'t-'+id,state:'completed'}]}));
  return {agents,workshops:[{id:'w',name:'Workshop'}],projects:[],runs:[],requests:[{id:'q',status:'active',requestGraph:{nodes:[{id:'work',assignee:'ongoing',state:{kind:'active'}}]}}],reviews:{},notification:{enabled:false}};
 }
 for(const theme of ['dark','light','sepia'])test(theme+': all three activities share unchanged icons in sidebar/header/map; warnings survive',async({page})=>{
@@ -19,10 +19,10 @@ for(const theme of ['dark','light','sepia'])test(theme+': all three activities s
   expect(await icon('ongoing').innerHTML()).toBe(await icon('idle').innerHTML());
  }
  await page.screenshot({path:'/tmp/village-icons-'+theme+'-agents.png'});
- s.requests[0].requestGraph.nodes[0].state.kind='completed';
+ s.agents.find(a=>a.id==='ongoing').ongoingWork=false;
  await notifySnapshot(page);
  await expect(page.locator('[data-place=all] [data-agent-dot=ongoing]')).toHaveCSS('color',grey);
- s.requests[0].requestGraph.nodes[0].state.kind='active';
+ s.agents.find(a=>a.id==='ongoing').ongoingWork=true;
  await page.goto('/');
  const portrait=id=>page.locator('.lot-residents [data-resident='+id+'] .villager-portrait');
  const bodyColor=id=>portrait(id).evaluate(e=>getComputedStyle(e,'::after').backgroundColor);
