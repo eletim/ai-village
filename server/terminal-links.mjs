@@ -15,6 +15,7 @@ export async function discoverTerminalHosts(){
  try{return tailscaleHosts(JSON.parse((await run('tailscale',['status','--json'],{timeout:5000,maxBuffer:2e6})).stdout));}catch{return {};}
 }
 export function terminalLink(a,mode='ip',hosts={}){
+ if(a.deletedAt||a.terminatedAt&&a.agentModel?.intent==='stop')return {terminalLink:null,terminalLinkReason:'停止済み：現役タブはありません。'};
  if(!a.workspaceId||!a.tabId)return {terminalLink:null,terminalLinkReason:'接続先不明：現役Workspace・タブがありません。'};
  try{
   const url=new URL(a.terminalUrl||a.connection?.baseUrl);

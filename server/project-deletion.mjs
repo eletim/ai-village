@@ -1,3 +1,4 @@
+import {verifyLegacyWorkspacesAbsent} from './project-migration.mjs';
 import {verifyUnstartedCancellation} from './unstarted-cancellation.mjs';
 import {modelOf} from './run-lifecycle.mjs';
 import {projectManaged,managedProjectDeletion} from './project-workspaces.mjs';
@@ -43,7 +44,7 @@ export async function deleteProject(d,id,input){return d.locked('projects',async
   });
  }
  let workspaceError=null;
- if(projectManaged(p)&&!p.deletion.remaining.length){try{await managedProjectDeletion(d,p,'delete');}catch(e){workspaceError=e.message;}}
+ if(projectManaged(p)&&!p.deletion.remaining.length){try{await verifyLegacyWorkspacesAbsent(d,p);await managedProjectDeletion(d,p,'delete');}catch(e){workspaceError=e.message;}}
  return d.persist(async()=>{
  p.deletion.workspaceError=workspaceError;
  p.deletion.status=p.deletion.remaining.length||workspaceError?'partial':'deleted';p.deletion.updatedAt=now();
