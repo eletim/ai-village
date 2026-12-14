@@ -30,3 +30,10 @@ test('explicit migration preserves unconfirmed terminal history and refuses pend
  assert.equal(endedProjectHistory(data,a)[0].outcome,'unconfirmed');assert.deepEqual(r,before);
  for(const kind of ['queued','sent','running']){r.runModel.state.kind=kind;assert.throws(()=>endedProjectHistory(data,a),/追跡中/);}
 });
+
+ test('cancelled input is retained as cancelled, never converted to successful history',()=>{
+ const a={id:'a',projectId:'p'},r={id:'r',agentId:'a',runModel:{state:{kind:'cancelled'},facts:[{type:'cancel-before-dispatch'}]}};
+ const data={projects:[{id:'p',workspaceMode:'project',workspaceMigration:{}}],runs:[r]},before=structuredClone(r);
+ const h=endedProjectHistory(data,a)[0];assert.equal(h.kind,'cancelled');assert.equal(h.outcome,undefined);assert.deepEqual(r,before);
+ for(const kind of ['queued','sent','running','unknown',undefined]){r.runModel.state.kind=kind;assert.throws(()=>endedProjectHistory(data,a),/追跡中/);}
+ });
