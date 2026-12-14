@@ -13,7 +13,7 @@ Running 3 tests using 1 worker
   ✘  3 tests/browser/secretary-completion-http.spec.js:7:1 › real conversation API/native terminal → projection → secretary completion and read acknowledgement (464ms)
 
 
-  1) tests/browser/notification-highlight.spec.js:7:31 › notification-target revision drives green and clears only the viewed version 1440 
+  1) tests/browser/notification-highlight.spec.js:7:31 › notification-target revision drives green and clears only the viewed version 1440
 
     AssertionError: Expected values to be strictly equal:
 
@@ -34,7 +34,7 @@ Running 3 tests using 1 worker
 
     Error Context: test-results/notification-highlight-not-203b3-nly-the-viewed-version-1440/error-context.md
 
-  2) tests/browser/secretary-completion-http.spec.js:7:1 › real conversation API/native terminal → projection → secretary completion and read acknowledgement 
+  2) tests/browser/secretary-completion-http.spec.js:7:1 › real conversation API/native terminal → projection → secretary completion and read acknowledgement
 
     AssertionError: Expected values to be strictly equal:
 
@@ -56,6 +56,6 @@ Running 3 tests using 1 worker
     Error Context: test-results/secretary-completion-http--68f0d-on-and-read-acknowledgement/error-context.md
 
   2 failed
-    tests/browser/notification-highlight.spec.js:7:31 › notification-target revision drives green and clears only the viewed version 1440 
-    tests/browser/secretary-completion-http.spec.js:7:1 › real conversation API/native terminal → projection → secretary completion and read acknowledgement 
+    tests/browser/notification-highlight.spec.js:7:31 › notification-target revision drives green and clears only the viewed version 1440
+    tests/browser/secretary-completion-http.spec.js:7:1 › real conversation API/native terminal → projection → secretary completion and read acknowledgement
   1 did not run
