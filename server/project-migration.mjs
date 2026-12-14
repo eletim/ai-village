@@ -35,6 +35,6 @@ export function endedProjectHistory(data,a){
  const p=data.projects.find(p=>p.id===a.projectId);
  if(p?.workspaceMode!=='project'||!p.workspaceMigration)fail('明示準備したProject移行だけに使用できます');
  const runs=data.runs.filter(r=>r.agentId===a.id);
- if(runs.some(r=>r.runModel?.state?.kind!=='ended'))fail('送信待ち・追跡中の入力が残っています');
- return runs.map(r=>({id:r.id,outcome:r.runModel.state.outcome,digest:createHash('sha256').update(JSON.stringify(r)).digest('hex')}));
+ if(runs.some(r=>!['ended','cancelled'].includes(r.runModel?.state?.kind)))fail('送信待ち・追跡中の入力が残っています');
+ return runs.map(r=>({id:r.id,kind:r.runModel.state.kind,outcome:r.runModel.state.outcome,digest:createHash('sha256').update(JSON.stringify(r)).digest('hex')}));
 }
