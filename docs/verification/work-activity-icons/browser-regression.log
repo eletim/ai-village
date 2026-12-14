@@ -1,0 +1,70 @@
+[WebServer] (node:141368) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:141368) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+
+Running 9 tests using 1 worker
+
+(node:141387) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 tests/browser/human-completion-map.spec.js:2:31 › map completion and wait precedence 1440 (533ms)
+  ✓  2 tests/browser/human-completion-map.spec.js:2:31 › map completion and wait precedence 390 (473ms)
+  ✘  3 tests/browser/notification-highlight.spec.js:7:31 › notification-target revision drives green and clears only the viewed version 1440 (451ms)
+  -  4 tests/browser/notification-highlight.spec.js:7:31 › notification-target revision drives green and clears only the viewed version 390
+(node:142330) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  5 tests/browser/secretary-completion-http.spec.js:7:1 › real conversation API/native terminal → projection → secretary completion and read acknowledgement (468ms)
+(node:142886) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  6 tests/browser/status-icons.spec.js:9:1 › default roles, dots and roles preserve other preferences, match headers, rename/poll stable, unknown and escaped labels (2.7s)
+  ✓  7 tests/browser/status-icons.spec.js:16:45 › dark: role colours, attention, animation, narrow wrapping and keyboard selection (390ms)
+  ✓  8 tests/browser/status-icons.spec.js:16:45 › light: role colours, attention, animation, narrow wrapping and keyboard selection (361ms)
+  ✓  9 tests/browser/status-icons.spec.js:16:45 › sepia: role colours, attention, animation, narrow wrapping and keyboard selection (396ms)
+
+
+  1) tests/browser/notification-highlight.spec.js:7:31 › notification-target revision drives green and clears only the viewed version 1440 
+
+    AssertionError: Expected values to be strictly equal:
+
+    409 !== 200
+
+
+       at ../helpers/completion-http-fixture.mjs:44
+
+      42 |   await start();
+      43 |   const project=(await post('/projects',{requestId:'conversation-project',name:'Conversation HTTP'})).body;
+    > 44 |   for(const a of agents){const res=await fetch(base+'/api/direct/agents/'+a.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:0,projectId:project.id})});assert.equal(res.status,200);}
+         |                                                                                                                                                                                                          ^
+      45 |   const setLeader=await fetch(base+'/api/direct/projects/'+project.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:project.revision,leaderAgentId:agents[1].id})});assert.equal(setLeader.status,200);
+      46 |   return {base,agents,post,get,run,native,submit,complete,finish,until,lines,notices,dir,capture,
+      47 |    close:async()=>{await stop();fixtureProcess.kill();await rm(dir,{recursive:true,force:true});}};
+        at completionHTTPFixture (/tmp/village-work-icons-20261214/tests/helpers/completion-http-fixture.mjs:44:202)
+        at /tmp/village-work-icons-20261214/tests/browser/notification-highlight.spec.js:9:10
+
+    Error Context: test-results/notification-highlight-not-203b3-nly-the-viewed-version-1440/error-context.md
+
+  2) tests/browser/secretary-completion-http.spec.js:7:1 › real conversation API/native terminal → projection → secretary completion and read acknowledgement 
+
+    AssertionError: Expected values to be strictly equal:
+
+    409 !== 200
+
+
+       at ../helpers/completion-http-fixture.mjs:44
+
+      42 |   await start();
+      43 |   const project=(await post('/projects',{requestId:'conversation-project',name:'Conversation HTTP'})).body;
+    > 44 |   for(const a of agents){const res=await fetch(base+'/api/direct/agents/'+a.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:0,projectId:project.id})});assert.equal(res.status,200);}
+         |                                                                                                                                                                                                          ^
+      45 |   const setLeader=await fetch(base+'/api/direct/projects/'+project.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:project.revision,leaderAgentId:agents[1].id})});assert.equal(setLeader.status,200);
+      46 |   return {base,agents,post,get,run,native,submit,complete,finish,until,lines,notices,dir,capture,
+      47 |    close:async()=>{await stop();fixtureProcess.kill();await rm(dir,{recursive:true,force:true});}};
+        at completionHTTPFixture (/tmp/village-work-icons-20261214/tests/helpers/completion-http-fixture.mjs:44:202)
+        at /tmp/village-work-icons-20261214/tests/browser/secretary-completion-http.spec.js:9:10
+
+    Error Context: test-results/secretary-completion-http--68f0d-on-and-read-acknowledgement/error-context.md
+
+  2 failed
+    tests/browser/notification-highlight.spec.js:7:31 › notification-target revision drives green and clears only the viewed version 1440 
+    tests/browser/secretary-completion-http.spec.js:7:1 › real conversation API/native terminal → projection → secretary completion and read acknowledgement 
+  1 did not run
+  6 passed (7.2s)

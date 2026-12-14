@@ -345,7 +345,7 @@ function placeTitle(id){if(isProject(id))return (state.projects||[]).find(p=>p.i
 function groupTitle(id,page){const p=isProject(id)?(state.projects||[]).find(p=>p.id===id.slice(8)):null;const note=p?.deletion?'（削除未完了）':p?.workspaceError?'（準備未完了）':p?.workspaceBindings?.some(b=>b.nameError)?'（名称同期未完了）':'';return placeTitle(id)+note+(id!=='all'&&page>0?` (${page+1})`:'');}
 function agentMarker(a,sidebar=true){
  const display=agentStatus(a,agentEntries(state,a),state.projects||[]),stateName=display.state;
- return statusIcon(a,{projects:state.projects||[],mode:displayPreferences().iconMode,workshops:state.workshops,state:stateName,stateLabel:[display.label,display.detail].filter(Boolean).join(' · '),answerComplete:a.answerComplete===true,attention:!!state.reviews?.[a.id]?.attention,unread:!!unread.get(a.id),sidebar});
+ return statusIcon(a,{requests:state.requests||[],projects:state.projects||[],mode:displayPreferences().iconMode,workshops:state.workshops,state:stateName,stateLabel:[display.label,display.detail].filter(Boolean).join(' · '),answerComplete:a.answerComplete===true,attention:!!state.reviews?.[a.id]?.attention,unread:!!unread.get(a.id),sidebar});
 }
 function agentDot(a){return agentMarker(a);}
 function renderPlaces(){

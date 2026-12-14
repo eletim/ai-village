@@ -206,3 +206,10 @@ footer{font-variant-numeric:tabular-nums}
 .agent-panel[data-state]:is([data-state=stopping],[data-state=deleting],[data-state=delete_failed],[data-state=unknown],[data-state=send_unknown],[data-state=stop_unknown],[data-state=failed],[data-state=interrupted]){box-shadow:none}
 .agent-state-explanation{margin:4px 8px;font-size:12px;line-height:1.5;flex-shrink:0}.agent-state-explanation:empty{display:none}
 :is(.agent-panel,.dot)[data-state][data-state=login_required]{--state-color:#f5bf64;box-shadow:none}
+
+/* Icon-only work activity. Preserve shapes, labels, panels and warning colours. */
+.dot[data-state][data-icon-activity=running],.dot[data-state][data-icon-activity=ongoing]{--state-color:#669eff;outline:none;box-shadow:none}
+.dot[data-state][data-icon-activity=idle]{--state-color:#929292;outline:none;box-shadow:none}
+.dot[data-icon-activity=running]{animation:sidebar-working 2.4s ease-in-out infinite}
+.dot[data-icon-activity=ongoing],.dot[data-icon-activity=idle]{animation:none}
+@media(prefers-reduced-motion:reduce){.dot[data-icon-activity=running]{animation:none}}
