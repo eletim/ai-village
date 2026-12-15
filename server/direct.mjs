@@ -15,7 +15,7 @@ import {SelfCheck,requireCapability} from './self-check.mjs';
 import {inputScopesIntact} from './conversation-input-scope.mjs';
 import {initialInputObservation,applyInitialObservation,reserveInitialInput} from './initial-input.mjs';
 import {settleSupersededConversation} from './conversation-turn-observation.mjs';
-import {continuationBoundary,continuationScopeIntact} from './purpose-continuation.mjs';
+import {closedExecutionRecords,continuationBoundary,continuationScopeIntact} from './purpose-continuation.mjs';
 import {initialRelayObservation,bindInitialRelayRuntime} from './relay-initial-launch.mjs';
 import {previewMessages} from './secretary-preview.mjs';
 import {retireDecisionReminder} from './conversation-decision-recovery.mjs';
@@ -82,7 +82,7 @@ const STUCK_RUN_TIMEOUT_MS = 10*60*1000;
 // Human and future secretary callers share this service. No model-generated
 // instruction, approval, or report is required. One server owns a state directory.
 export class DirectAgents {
-  constructor({dir, remote, notifier, attachments, transferAttachment=stageAttachment, localRun=run, localBin=process.env.VILLAGE_PMUX_BIN || 'purplemux', pollMs=2000, hostFactory, villageUrl='http://127.0.0.1:5173',remoteVillageUrl=process.env.VILLAGE_PUBLIC_ORIGIN,remoteAuthRequired=!!process.env.VILLAGE_PUBLIC_ORIGIN}) {
+  constructor({dir, remote, notifier={status:()=>({enabled:false}),enqueue:async()=>({status:"disabled"})}, attachments, transferAttachment=stageAttachment, localRun=run, localBin=process.env.VILLAGE_PMUX_BIN || 'purplemux', pollMs=2000, hostFactory, villageUrl='http://127.0.0.1:5173',remoteVillageUrl=process.env.VILLAGE_PUBLIC_ORIGIN,remoteAuthRequired=!!process.env.VILLAGE_PUBLIC_ORIGIN}) {
     Object.assign(this,{dir,remote,notifier,attachments,transferAttachment,localRun,localBin,pollMs,hostFactory,villageUrl,remoteVillageUrl,remoteAuthRequired});
     this.data={version:1,workshops:[],projects:[],agents:[],runs:[]};
     this.projectGuides=new ProjectGuides(undefined,this);
@@ -392,6 +392,8 @@ export class DirectAgents {
       };
       await absent();
       if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName]))fail('交換前の所有条件が変更されています');
+      const registration=()=>JSON.stringify([a.id,a.projectId,a.workshopId,a.connection,a.cwd,a.provider,a.launchProfile,a.location]);
+      const originalRegistration=registration();
       const candidate={id:a.id,name:a.name,location:a.location,projectId:a.projectId,workshopId:a.workshopId,connection:structuredClone(a.connection),cwd:a.cwd,provider:a.provider,...(a.launchProfile?{launchProfile:structuredClone(a.launchProfile)}:{}),...(a.villageConnection?{villageConnection:structuredClone(a.villageConnection)}:{})};
       // A new contract must name the retained Agent, never a historical rules alias.
       if(candidate.villageConnection)candidate.villageConnection.rulesAgentId=id;
@@ -426,15 +428,21 @@ export class DirectAgents {
           if(!ready)throw Error('新Claudeの未入力session-startを確認できません');
         }
         }
+        const preparedCandidate=JSON.stringify(candidate);
         await absent();
+        if(registration()!==originalRegistration)throw Error('交換中にAgentの登録・接続条件が変化しました');
         if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName])||!currentRuntimeWorkplaceAllowed(a,this.data.workshops.find(w=>w.id===a.workshopId)))throw Error('交換前の所有・接続条件が変化しました');
         if(preservedHistory&&JSON.stringify(closedRuntimeHistory(this.data,a))!==JSON.stringify(preservedHistory))throw Error('旧履歴が更新されています');
         if(endedHistory&&JSON.stringify(endedProjectHistory(this.data,a,{preserveQueued}))!==JSON.stringify(endedHistory))throw Error('旧履歴が更新されています');
         assertContractIdentity(candidate);
         return await this.persist(async()=>{
+          if(registration()!==originalRegistration||!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName])||!currentRuntimeWorkplaceAllowed(a,this.data.workshops.find(w=>w.id===a.workshopId)))throw Error('保存直前に交換の所有・登録条件が変化しました');
+          if(JSON.stringify(candidate)!==preparedCandidate)throw Error('保存直前に検証済み候補契約が変化しました');
+          assertContractIdentity(candidate);
+          if(preservedHistory&&JSON.stringify(closedRuntimeHistory(this.data,a))!==JSON.stringify(preservedHistory)||endedHistory&&JSON.stringify(endedProjectHistory(this.data,a,{preserveQueued}))!==JSON.stringify(endedHistory))throw Error('保存直前に旧履歴が更新されています');
           const keys=['villageConnection','managedSlot','workspaceId','initialTabId','tabId','sessionName','terminalUrl','runtime','observedSessionId','inputEnvelope','initialInput','modelInfo','setupRequired','ownedProcesses','processVerification','terminatedAt','lastCheckedAt','nativeTurns','launchReceipt','launchEvidence','contractVerifiedSessionId','secretaryGuideSeen'];
           const fields=o=>Object.fromEntries(keys.filter(k=>o[k]!==undefined).map(k=>[k,structuredClone(o[k])]));
-          const record={...(endedHistory?{endedProjectHistory:endedHistory}:{}),...(preservedHistory?{preservedHistory}:{}),operationId:x.operationId,payload,at:now(),agentId:id,generation:a.metadataRevision,oldRuntime:fields(a),newRuntime:fields(candidate),handover:x.handover,closedExecutions:this.data.runs.filter(r=>r.agentId===id&&this.data.requests.some(q=>q.requestGraph.nodes.some(w=>w.currentRunId===r.id))&&r.runModel?.state.kind==='ended'&&['normal','failed','interrupted'].includes(r.runModel.state.outcome)&&r.runModel.state.reason==='native-terminal').map(r=>({runId:r.id,outcome:r.runModel.state.outcome,factsDigest:createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')})),requestContexts:this.data.requests.flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id).map(w=>({humanRequestId:q.id,workId:w.id})))};
+          const record={...(endedHistory?{endedProjectHistory:endedHistory}:{}),...(preservedHistory?{preservedHistory}:{}),operationId:x.operationId,payload,at:now(),agentId:id,generation:a.metadataRevision,oldRuntime:fields(a),newRuntime:fields(candidate),handover:x.handover,closedExecutions:closedExecutionRecords(this.data,id),requestContexts:this.data.requests.flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id).map(w=>({humanRequestId:q.id,workId:w.id})))};
           for(const key of keys)delete a[key];Object.assign(a,fields(candidate));a.agentModel=candidate.agentModel;a.nativeTurns=[];delete a.error;delete a.steerTarget;
           a.runtimeUpgrade={state:'adopted',operationId:x.operationId};(a.runtimeMigrations||=[]).push(record);await this.save();return structuredClone(record);
         });
@@ -579,7 +587,7 @@ export class DirectAgents {
         const url=new URL(w.baseUrl);url.searchParams.set('workspace',ws.id);url.searchParams.set('tab',tab.tabId);
         await this.persist(async()=>{Object.assign(a,{tabId:tab.tabId,sessionName:tab.sessionName,terminalUrl:url.href,...(launchProfile?{launchEvidence:tab.launchEvidence}: {})});await this.save();});
         if(launchProfile&&!launchReceiptMatches(a,tab.launchEvidence))throw Error('launchProfileの引数適用受付を照合できません');
-      }catch(error){if(error.persistenceFailure)throw error;await this.persist(async()=>{agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='起動結果不明。自動再試行しません。PurpleMuxで確認してください。';await this.save();});}
+      }catch(error){if(error.persistenceFailure)throw error;await this.persist(async()=>{agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='起動結果不明。'+error.message+' 自動再試行しません。agents instructionsとPurpleMuxの所有記録を確認してください。';await this.save();});}
       return a;
     });
   }
@@ -774,7 +782,7 @@ export class DirectAgents {
       }
       const snapshot=await this.runtime(a,s);
       let setupRequired=false;
-      if(s.alive&&!s.agentSessionId){const capture=await this.observationPmux(a,'tab','capture','-w',a.workspaceId,a.tabId);setupRequired=/Do you trust|trust this|trust the contents/i.test(capture.content||'');}
+      if(s.alive&&(!s.agentSessionId||!snapshot.available)){const capture=await this.observationPmux(a,'tab','capture','-w',a.workspaceId,a.tabId);setupRequired=/Do you trust|trust this|trust the contents/i.test(capture.content||'');}
       const authentication=await observeAuthentication(this,a,snapshot,s);
       const roots={agent:a,runs:this.data.runs.filter(r=>r.agentId===a.id)};
       return await this.persist(async()=>{
@@ -921,7 +929,7 @@ export class DirectAgents {
     await Promise.allSettled([...this.flow.dispatching.values()]);
   }
 
-  async stop(id,{requireProcessEvidence=false}={}){return this.locked(id,async()=>{
+  async stop(id,{requireProcessEvidence=true}={}){return this.locked(id,async()=>{
     const a=this.agent(id);if(agentControls(a).state==='terminated'&&!requireProcessEvidence)return a;
     if(!a.tabId)fail('tab識別情報がないため、PurpleMuxで確認してください');
     const {tabs}=await this.pmux(a,'tab','list','-w',a.workspaceId);

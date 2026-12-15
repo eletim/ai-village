@@ -26,7 +26,7 @@ test('HTTP/CLI deletion plan, revision conflict, partial stop, restart/retry, to
  assert.equal((await post('/projects/'+p.id,{revision:0,name:'Renamed'},'PUT')).status,200);
  let input={revision:plan.revision,members:plan.members,operationId:'http-delete-operation'};assert.equal((await post('/projects/'+p.id+'/delete',input)).status,409);assert.deepEqual(JSON.parse(await readFile(sim)).closed,[]);
  plan=(await cli('projects','delete-plan',p.id)).result;input={...input,revision:plan.revision,members:plan.members};
- const partial=await post('/projects/'+p.id+'/delete',input);assert.equal(partial.status,200);assert.equal(partial.data.status,'partial');assert.equal(partial.data.remaining[0].id,agents[1].id);
+ const partial=await post('/projects/'+p.id+'/delete',input);assert.equal(partial.status,409);assert.equal(partial.data.ok,false);assert.equal(partial.data.outcome.completed,false);assert.ok(partial.data.error);assert.equal(partial.data.status,'partial');assert.equal(partial.data.remaining[0].id,agents[1].id);
  assert.equal((await post('/agents/'+agents[1].id+'/runs',{instruction:'blocked',requestId:'blocked-send'})).status,409);
  assert.equal((await post('/agents',{projectId:p.id,requestId:'blocked-create'})).status,409);
  await stop();const fixture=JSON.parse(await readFile(sim));fixture.offline=null;await writeFile(sim,JSON.stringify(fixture));await start();

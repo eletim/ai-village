@@ -120,8 +120,8 @@ export function confirmedInterruption(r:Run):boolean {
  return r.state.kind==='ended'&&r.state.outcome==='interrupted'&&r.state.reason==='native-terminal'&&r.phase==='work'&&!r.supersededBy&&!!input&&!!terminal&&terminal.outcome==='interrupted'&&!!input.sessionId&&!!input.turnId&&input.sessionId===terminal.sessionId&&input.turnId===terminal.turnId&&terminal.at>=input.at;
 }
 /** Classify only persisted execution facts. Remaining artifact processes are not executors. */
-export function continuationBasis(r:Run):'before-dispatch'|'native-terminal'|null {
- if(r.phase!=='work'||r.supersededBy||r.state.kind!=='ended')return null;
+export function continuationBasis(r:Run,phase:'work'|'report'='work'):'before-dispatch'|'native-terminal'|null {
+ if(r.phase!==phase||r.supersededBy||r.state.kind!=='ended')return null;
  const input=[...r.facts].reverse().find(f=>f.type==='input');
  const terminal=[...r.facts].reverse().find(f=>f.type==='terminal');
  if(r.state.reason==='prelaunch-rejected'&&r.facts.at(-1)?.type==='prelaunch-rejected'&&!input)return 'before-dispatch';

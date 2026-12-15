@@ -8,7 +8,7 @@ async function setup(page){
   if(path.endsWith('/delete-plan'))return r.fulfill({json:{projectId:'p',name:project.name,revision:project.revision,members:state.agents.map(a=>({id:a.id,name:a.name,state:a.state,revision:0})),deletion:project.deletion||null}});
   if(path.endsWith('/delete')){const body=r.request().postDataJSON();writes.push(body);if(conflict)return r.fulfill({status:409,json:{error:'Projectまたは所属が更新されています。削除予定を再取得して確認してください'}});
    const partial=writes.length===1;state.agents[0].state='terminated';if(!partial){state.agents[1].state='terminated';state.projects=[];}
-   const result={operationId:body.operationId,revision:body.revision,members:state.agents.map(a=>({id:a.id,name:a.name,state:a.state,revision:0})),status:partial?'partial':'deleted',remaining:partial?[{id:'b',name:'工房',error:'接続・終了結果不明'}]:[]};project.deletion=result;return r.fulfill({json:result});
+   const result={operationId:body.operationId,revision:body.revision,members:state.agents.map(a=>({id:a.id,name:a.name,state:a.state,revision:0})),status:partial?'partial':'deleted',remaining:partial?[{id:'b',name:'工房',error:'接続・終了結果不明'}]:[]};project.deletion=result;return r.fulfill({status:partial?409:200,json:{...result,ok:!partial,error:partial?'接続・終了結果不明':undefined}});
   }
   return r.fulfill({json:state});
  });await page.goto('/agents');

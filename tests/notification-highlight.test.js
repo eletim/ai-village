@@ -72,7 +72,7 @@ test('old read receipts migrate in place; stale receipts never clear unseen noti
 
 test('prepared request notification key survives same-work continuation and historical ownership changes',async t=>{
  const {d,a}=await setup(t);
- const request=id=>({id,finalAgentId:a.id,finalRunId:'r-'+id,rootWorkId:id,requestGraph:{nodes:[{id,state:{kind:'completed'}}]},notification:{id:'request:'+id,status:'suppressed'},reviewedAt:'read'});
+ const request=id=>({id,finalAgentId:a.id,finalRunId:'r-'+id,rootWorkId:id,requestGraph:{nodes:[{id,state:{kind:'completed'}}]},notification:{messageId:'request:'+id,status:'disabled'},reviewedAt:'read'});
  d.data.requests.push(request('one'),request('two'));
  d.data.runs.push({id:'r-one',agentId:a.id},{id:'r-two',agentId:a.id});
  const before=notificationEntries(d.data);d.data.agentReviews={[a.id]:reviewRevision(before.map(e=>e.key))};

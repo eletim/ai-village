@@ -1,3 +1,4 @@
+import {executionReceipt} from './operation-outcome.mjs';
 import {observedAgent} from './agent-lifecycle.mjs';
 import {inputContext,addressedBinding} from './conversation-input-scope.mjs';
 import {continuationStatus} from './purpose-continuation.mjs';
@@ -33,7 +34,7 @@ const GUIDANCE=[
  [/前の(?:秘書)?判断の正常終了を待って/,'前の判断がまだ確定していません。その回の終了を待ってください。'],
  [/受付照合済みの実行中秘書会話run/,'--run には、今答えている回の <village run="…"/> の値を渡してください。終わった回や別の秘書の回は使えません。'],
  [/具体的な人間の回答を待っています/,'人間への質問の答えを待っています。人間が答えた回で followup してください。'],
- [/達成報告後の追加指示/,'達成を報告した目的です。続きは、人間の新しい発言が届いた回で followup してください。'],
+ [/達成報告後の追加(?:指示|修正)/,'達成を報告した目的です。続きは、人間の新しい発言が届いた回で followup してください。'],
  [/実行権限の閉鎖が未確認/,'village status で未解決の受付・終端と担当の接続状態を再観測してください。元の入力を再送しません。'],
  [/取り下げ・人間による終了済み/,'取り下げ済み、または人間が終了した目的です。新しい仕事なら order を使ってください。'],
  [/保存成果の正式配送を待って/,'担当の結果がまだ届いていません。届いた回で followup してください。'],
@@ -183,7 +184,7 @@ export class SecretaryCommands {
  }
  workStatus(w,run,observations){
   const a=this.d.data.agents.find(a=>a.id===w.assignee),o=observations.get(w.assignee);
-  return {observation:this.needsObservation(w)?o?.state||'unavailable':'saved',continuation:w.state.kind==='active'?continuationStatus(this.d.flow.run(w.currentRunId),{run,agentId:w.assignee,snapshot:o?.snapshot,status:a?.runtime,error:o?.error||a?.error,agent:a}):null};
+  return {executionReceipt:executionReceipt(this.d.flow.run(w.currentRunId)),observation:this.needsObservation(w)?o?.state||'unavailable':'saved',continuation:w.state.kind==='active'?continuationStatus(this.d.flow.run(w.currentRunId),{run,agentId:w.assignee,snapshot:o?.snapshot,status:a?.runtime,error:o?.error||a?.error,agent:a}):null};
  }
  // Read only: the purposes of this conversation and what was delivered in this run.
  async status(run){
