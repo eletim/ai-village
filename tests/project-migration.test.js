@@ -37,3 +37,13 @@ test('explicit migration preserves unconfirmed terminal history and refuses pend
  const h=endedProjectHistory(data,a)[0];assert.equal(h.kind,'cancelled');assert.equal(h.outcome,undefined);assert.deepEqual(r,before);
  for(const kind of ['queued','sent','running','unknown',undefined]){r.runModel.state.kind=kind;assert.throws(()=>endedProjectHistory(data,a),/追跡中/);}
  });
+
+test('explicit queued preservation accepts only a never-dispatched queue and freezes its digest',()=>{
+ const a={id:'a',projectId:'p'},r={id:'r',agentId:'a',runModel:{state:{kind:'queued'},facts:[]}};
+ const data={projects:[{id:'p',workspaceMode:'project',workspaceMigration:{}}],runs:[r]};
+ assert.throws(()=>endedProjectHistory(data,a));
+ const h=endedProjectHistory(data,a,{preserveQueued:true});assert.equal(h[0].kind,'queued');
+ for(const key of ['dispatchAttemptedAt','unknownSince','sessionId','turnId','inputId']){r[key]='evidence';assert.throws(()=>endedProjectHistory(data,a,{preserveQueued:true}));delete r[key];}
+ r.runModel.facts=[{type:'transport-ack'}];assert.throws(()=>endedProjectHistory(data,a,{preserveQueued:true}));r.runModel.facts=[];
+ for(const kind of ['sent','running']){r.runModel.state.kind=kind;assert.throws(()=>endedProjectHistory(data,a,{preserveQueued:true}));}
+});

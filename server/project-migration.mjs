@@ -30,11 +30,12 @@ export async function verifyLegacyWorkspacesAbsent(d,p){
 }
 
 // Explicit generation exchange may preserve terminal-but-unconfirmed outcomes.
-// Pending/queued/sent runs cannot cross this boundary; no old input is replayed.
-export function endedProjectHistory(data,a){
+// Explicitly prepared exchanges may carry a never-dispatched queue unchanged.
+// Sent/running and any queued transport evidence still block the exchange.
+export function endedProjectHistory(data,a,{preserveQueued=false}={}){
  const p=data.projects.find(p=>p.id===a.projectId);
  if(p?.workspaceMode!=='project'||!p.workspaceMigration)fail('明示準備したProject移行だけに使用できます');
  const runs=data.runs.filter(r=>r.agentId===a.id);
- if(runs.some(r=>!['ended','cancelled'].includes(r.runModel?.state?.kind)))fail('送信待ち・追跡中の入力が残っています');
+ if(runs.some(r=>!['ended','cancelled'].includes(r.runModel?.state?.kind)&&!(preserveQueued&&r.runModel?.state?.kind==='queued'&&!r.dispatchAttemptedAt&&!r.unknownSince&&!r.sessionId&&!r.turnId&&!r.inputId&&r.runModel.facts?.length===0)))fail('送信待ち・追跡中の入力が残っています');
  return runs.map(r=>({id:r.id,kind:r.runModel.state.kind,outcome:r.runModel.state.outcome,digest:createHash('sha256').update(JSON.stringify(r)).digest('hex')}));
 }
