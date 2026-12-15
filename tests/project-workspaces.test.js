@@ -7,7 +7,7 @@ function fixture(){
   if(action==='identity')return {version:1,endpointId:a.connection.endpoint,providers:['codex','claude'],launchProfiles:['claude']};
   if(action==='get')return bindings.get(a.connection.endpoint);
   if(action==='create'){const b={...x,workspaceId:'ws-'+a.connection.endpoint,state:'ready',slots:{}};bindings.set(a.connection.endpoint,b);if(lost){lost=false;throw Error('response lost');}return b;}
-  if(action==='prepare'){const b=bindings.get(a.connection.endpoint);b.slots[x.slotId]={...x,state:'ready',shell:{tabId:'tab-'+x.slotId,sessionName:'session-'+x.slotId}};return b.slots[x.slotId];}
+  if(action==='prepare'){const b=bindings.get(a.connection.endpoint);b.slots[x.slotId]={...x,id:x.slotId,state:'ready',shell:{tabId:'tab-'+x.slotId,sessionName:'session-'+x.slotId}};return b.slots[x.slotId];}
   const b=bindings.get(a.connection.endpoint);if(action==='fence')b.state='deleting';if(action==='delete')b.state='deleted';return b;
  }};
  const a={id:'agent-one',provider:'codex',name:'Agent',projectId:p.id,cwd:'/tmp',connection:{endpoint:'local',baseUrl:'http://localhost:9999'}};
@@ -42,4 +42,15 @@ test('managed Claude profile is forwarded to its own generation without legacy f
 test('an older managed endpoint cannot silently launch Claude through legacy mode',async()=>{
  const f=fixture(),original=f.d.pmux;f.a.provider='claude';f.d.pmux=async(a,kind,action,...rest)=>action==='identity'?{version:1,endpointId:'local',providers:['codex']}:original(a,kind,action,...rest);
  await assert.rejects(prepareProjectAgent(f.d,f.a),/no legacy fallback/);assert.equal(f.calls.length,0);assert.equal(f.a.managedSlot,undefined);
+});
+
+for(const endpoint of ['local','remote'])test('contract invariant: rejects another Agent identity before preparation on '+endpoint,async()=>{
+ const f=fixture();f.a.connection.endpoint=endpoint;f.a.villageConnection={rulesAgentId:'other-agent'};
+ await assert.rejects(prepareProjectAgent(f.d,f.a),/contract.*identity/i);
+ assert.equal(f.calls.length,0);assert.equal(f.a.managedSlot,undefined);
+});
+for(const field of ['agentId','contractHash','generation','id','contract'])test('contract invariant: rejects mismatched prepared slot '+field,async()=>{
+ const f=fixture(),pmux=f.d.pmux;f.d.pmux=async(...args)=>{const r=await pmux(...args);return args[2]==='prepare'?{...r,[field]:'wrong'}:r;};
+ await assert.rejects(prepareProjectAgent(f.d,f.a),/contract.*receipt/i);
+ assert.equal(f.a.inputEnvelope,undefined);assert.equal(f.a.initialInput,undefined);
 });

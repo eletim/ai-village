@@ -1,3 +1,4 @@
+import {contractIdentity,assertContractIdentity,assertSlotContract} from './contract-identity.mjs';
 import {prepareProjectMigration,endedProjectHistory} from './project-migration.mjs';
 import {discoverTerminalHosts,terminalLink} from './terminal-links.mjs';
 import {observeAuthentication} from './authentication-observation.mjs';
@@ -332,8 +333,8 @@ export class DirectAgents {
       connectionAccess.note='設定変更は既存セッションへ反映されません。既存契約は保持し、必要な新セッションへの移行は別途承認してください。';
     }
     return {agentId:id,...(connectionAccess?{connectionAccess}:{}),envelope:structuredClone(a.inputEnvelope||{mode:'migration-required'}),requiredContract:startupContract(a),newSessionContract:installContract(a),
-      requiresFreshSession:a.inputEnvelope?.mode!=='startup-v2'||a.runtimeUpgrade?.state==='prepared'||!!(a.villageConnection?.rulesAgentId&&a.villageConnection.rulesAgentId!==a.id),
-      contractIdentity:{agentId:a.id,rulesAgentId:a.villageConnection?.rulesAgentId||a.id,matches:!a.villageConnection?.rulesAgentId||a.villageConnection.rulesAgentId===a.id},tracking:tracking.map(r=>({runId:r.id,state:modelOf(r).state.kind,requestId:r.humanRequestId})),
+      requiresFreshSession:a.inputEnvelope?.mode!=='startup-v2'||a.runtimeUpgrade?.state==='prepared'||!contractIdentity(a).matches,
+      contractIdentity:contractIdentity(a),tracking:tracking.map(r=>({runId:r.id,state:modelOf(r).state.kind,requestId:r.humanRequestId})),
       initialInput:a.initialInput?{state:'awaiting-first-input',repair:{operation:'agents prepare-runtime',agentId:id,revision:a.metadataRevision||0},note:'未起動を照合できる場合だけ契約を再配置します。起動不明には適用しません。'}:null,
       runtimeAdoption:{blockers:this.runtimeAdoptionBlockers(a),endedHistoryMigration:(()=>{try{return {eligible:true,history:endedProjectHistory(this.data,a,{preserveQueued:a.runtimeUpgrade?.state==='prepared'}),option:{preserveEndedHistory:true}};}catch(error){return {eligible:false,reason:error.message};}})(),closedHistoryMigration:(()=>{try{return {eligible:true,...closedRuntimeHistory(this.data,a),option:{preserveClosedHistory:true}};}catch(error){return {eligible:false,reason:error.message};}})(),note:'保存事実の診断です。停止前にstop-unconfirmed以外の阻害理由も確認してください。交換時にはrevision・操作状態・書込可否と、接続能力・旧tab/プロセスの不在を再確認します。阻害なしでも交換成功を保証しません。'},
       legacyRetirement:a.runtimeMigrations?.at(-1)?.legacyRetirement||null,
@@ -394,6 +395,7 @@ export class DirectAgents {
       const candidate={id:a.id,name:a.name,location:a.location,projectId:a.projectId,workshopId:a.workshopId,connection:structuredClone(a.connection),cwd:a.cwd,provider:a.provider,...(a.launchProfile?{launchProfile:structuredClone(a.launchProfile)}:{}),...(a.villageConnection?{villageConnection:structuredClone(a.villageConnection)}:{})};
       // A new contract must name the retained Agent, never a historical rules alias.
       if(candidate.villageConnection)candidate.villageConnection.rulesAgentId=id;
+      assertContractIdentity(candidate);
       bindAgent(candidate);agentChange(candidate,{type:'start',actor:'human'});
       await this.persist(async()=>{a.runtimeUpgrade={state:'creating',operationId:x.operationId,payload,revision:x.revision,at:now(),candidate};a.metadataRevision=(a.metadataRevision||0)+1;await this.save();});
       try{
@@ -428,6 +430,7 @@ export class DirectAgents {
         if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName])||!currentRuntimeWorkplaceAllowed(a,this.data.workshops.find(w=>w.id===a.workshopId)))throw Error('交換前の所有・接続条件が変化しました');
         if(preservedHistory&&JSON.stringify(closedRuntimeHistory(this.data,a))!==JSON.stringify(preservedHistory))throw Error('旧履歴が更新されています');
         if(endedHistory&&JSON.stringify(endedProjectHistory(this.data,a,{preserveQueued}))!==JSON.stringify(endedHistory))throw Error('旧履歴が更新されています');
+        assertContractIdentity(candidate);
         return await this.persist(async()=>{
           const keys=['villageConnection','managedSlot','workspaceId','initialTabId','tabId','sessionName','terminalUrl','runtime','observedSessionId','inputEnvelope','initialInput','modelInfo','setupRequired','ownedProcesses','processVerification','terminatedAt','lastCheckedAt','nativeTurns','launchReceipt','launchEvidence','contractVerifiedSessionId','secretaryGuideSeen'];
           const fields=o=>Object.fromEntries(keys.filter(k=>o[k]!==undefined).map(k=>[k,structuredClone(o[k])]));
@@ -444,7 +447,8 @@ export class DirectAgents {
   // Preserve the exact installed contract; new worker sessions use version 4.
   startupInstructions(a){const rules=this.connectionRules(a);return a?.inputEnvelope?.contract===5?rules.startup5():a?.inputEnvelope?.contract===4?rules.startup4():a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();}
   async installInstructions(a){
-    if(a.managedSlot){const p=this.project(a.projectId);const b=await this.pmux(a,'project-workspace','get',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id}));const slot=b?.slots?.[a.managedSlot.id];if(slot?.contractHash!==a.inputEnvelope?.hash||(slot.provider??'codex')!==a.provider||JSON.stringify(slot.launchProfile)!==JSON.stringify(a.launchProfile))throw Error('Managed contract/provider/profile mismatch');if(a.initialInput&&!slot.launchId&&slot.contractHash===createHash('sha256').update(this.startupInstructions(a)).digest('hex')){a.inputEnvelope.mode='startup-v2';delete a.inputEnvelope.reason;await this.save();}return;}
+    assertContractIdentity(a);
+    if(a.managedSlot){const p=this.project(a.projectId);const b=await this.pmux(a,'project-workspace','get',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id}));const slot=b?.slots?.[a.managedSlot.id];assertSlotContract(a,slot,a.inputEnvelope?.hash);if(slot?.contractHash!==a.inputEnvelope?.hash||(slot.provider??'codex')!==a.provider||JSON.stringify(slot.launchProfile)!==JSON.stringify(a.launchProfile))throw Error('Managed contract/provider/profile mismatch');if(a.initialInput&&!slot.launchId&&slot.contractHash===createHash('sha256').update(this.startupInstructions(a)).digest('hex')){a.inputEnvelope.mode='startup-v2';delete a.inputEnvelope.reason;await this.save();}return;}
 
     if(a.tabId){
      const observed=await initialInputObservation(this,a);
@@ -587,7 +591,7 @@ export class DirectAgents {
     const a=this.agent(r.agentId);
     // Hold before the stopped-target rejection. Preparation is not cancellation,
     // and an uncertain candidate must never dispatch into the old runtime.
-    if(a.runtimeUpgrade?.state==='prepared'||a.runtimeUpgrade?.candidate||a.villageConnection?.rulesAgentId&&a.villageConnection.rulesAgentId!==a.id){
+    if(a.runtimeUpgrade?.state==='prepared'||a.runtimeUpgrade?.candidate||!contractIdentity(a).matches){
       if(r.queuedReason==='startup-contract-migration-required')return r;
       return this.persist(async()=>{r.queuedReason='startup-contract-migration-required';r.error='起動契約の更新待ち。未送信の同じrunを保持しています。agents instructionsで阻害理由を確認し、正式stop/adopt-runtimeで交換後に配送します。追加followupや取消再作成は不要です。';await this.save();return r;});
     }
@@ -667,6 +671,7 @@ export class DirectAgents {
       if(this.agentDeleting(a)||runState(r)!=='queued'||r.phase==='report'&&!this.flow.reportCurrent(r))return null;
       if(!retirementIntact(this.data,a)||!retirementRunAllowed(this.data,a,r))return null;
       if(a.inputEnvelope?.mode!=='startup-v2')return null;
+      assertContractIdentity(a);
       if(confirmed.unrecorded===true&&!confirmed.initialInputReady&&!noCurrentRuntimeSends(a,this.data.runs,a.runtime,confirmed,createHash('sha256').update(this.startupInstructions(a)).digest('hex')))return null;
       const instruction=r.phase==='report'?this.flow.reportPrompt(this.flow.root(r.humanRequestId)):r.instruction;
       r.instruction=instruction;r.attachmentFiles=files;r.attachmentError=null;delete r.queuedReason;delete r.error;
