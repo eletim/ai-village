@@ -9,3 +9,15 @@ prepareは配送保留だけで、起動済み契約の修復ではない。従�
 明示準備済みのpreserveEndedHistory交換では、送信事実なし（facts空、dispatchAttemptedAt/unknownSince/sessionId/turnId/inputIdなし）のqueuedのみ同じID・本文で保持できる。交換中の変更は全runのdigest再照合で拒否。sent/running/送信証拠ありは拒否。過去ended/unconfirmedは変更しない。instructionsは利用可能な履歴保全オプションを示す。UIはprepare後の手順と既存queuedに追加followup不要であることを説明し、管理対象遠隔を未対応とは表示しない。
 
 検証: 関連Node34件成功。remote契約IDの修復、旧契約保存、queued/未確認履歴/仕事グラフ不変、停止後の保留を含む。旧adopted-fresh-dispatch11件は廃止された別Agent交換payloadを使い失敗し、変更前でも全11件同じ失敗を確認。既存失敗を成功扱いしない。ブラウザー検証・本村反映・復旧証拠は /tmp/village-blokus-runtime-repair-20261216/ に保存する。
+
+## 生成・採用・配送の不変条件の補強
+
+追加人間指示により、当該Agentの復旧だけでは完了根拠とせず境界を再検証した。旧交換のalias継承は記録で確認済みで、推測ではない。欠けていた保証は「通信先の設定を再利用しても、新契約のIDと管理slotの所有者は登録Agentから変わらない」こと。契約5・hash・sessionの一致だけでは別Agent向けの正しい契約を誤って通してしまう。
+
+`contract-identity.mjs`を新契約生成・slot準備応答・既存slot検証・採用直前・配送トランザクションで共用。登録ID/slot ID/世代/本文hashを照合し、不一致は拒否する。ローカルの共通起動文と遠隔のAgent指定CLIという既存方式を維持。遠隔通信先/認証は変えず、歴史的aliasを新契約の所有者には使わない。採用前は旧runtimeを保持し、新候補が不明なら自動再作成/配送しない。
+
+prepareは保留、stopは所有確認と不在証拠、adoptは同Agentの新契約採用、dispatchは保存済み入力の一回の正式配送という責務を維持。未送信queuedを保持する例外は明示準備中かつ送信事実ゼロに限定し、停止証拠・旧tab/process不在・revision・履歴digestの保護を外さない。旧未確認入力を配送対象に戻す操作はない。
+
+修正前f631c51に追加した6回帰ケース（両接続先のID混入、返却slotのID/Agent/世代/hash不一致）はすべて拒否不足で失敗し、補強後に成功。さらに本文改変、複数Agent×2接続先の契約分離、配送中のID変更拒否、保留から同じqueuedの一度だけの送信/受付を検証。関連Node44件成功。ブラウザー6件は先行PR226で成功。廃止APIテスト11件の既存失敗は引き続き未修正。
+
+実復旧では既存run796c0056のdispatch/input各1回、新session01a27a44-30fb-7e90-b8bf-0ff6fb380403、実slotの契約本文/hash/登録IDを照合。担当自身も実契約一致を報告。過去231runは変化なし（unconfirmed2件含む）。その後の追加補強のために担当を停止・再移行・再送しない。NNUEの目的達成とは区別する。

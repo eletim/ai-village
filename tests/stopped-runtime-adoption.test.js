@@ -126,7 +126,7 @@ test('managed remote exchange repairs contract identity while preserving queued 
   if(args[0]!=='project-workspace')return pmux(agent,...args);
   const action=args[1];if(action==='identity')return {version:1,endpointId:'endpoint',providers:['codex']};
   if(action==='create')return {state:'ready',workspaceId:'ws-candidate'};
-  if(action==='prepare'){contract=JSON.parse(args[2]).contract;return {state:'ready',shell:{tabId:'shell-candidate',sessionName:'candidate-shell'}};}
+  if(action==='prepare'){contract=JSON.parse(args[2]).contract;return {...JSON.parse(args[2]),id:JSON.parse(args[2]).slotId,state:'ready',shell:{tabId:'shell-candidate',sessionName:'candidate-shell'}};}
   throw Error('unexpected managed operation '+action);
  };
  const receipt=await s.adoptRuntime(a.id,{...x,preserveEndedHistory:true});
