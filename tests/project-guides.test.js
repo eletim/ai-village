@@ -45,11 +45,11 @@ test('HTTP official operation returns latest guide; retired office is unavailabl
  t.after(async()=>{if(child.exitCode===null){const done=once(child,'exit');child.kill();await done;}});
  await new Promise((ok,no)=>{const timer=setTimeout(()=>no(Error('startup timeout')),15000);child.once('exit',()=>{clearTimeout(timer);no(Error('server exited'));});child.stdout.on('data',b=>{if(b.toString().includes('AI村 →')){clearTimeout(timer);ok();}});});
  const base=`http://127.0.0.1:${port}`;
- const op=async argv=>{const res=await fetch(base+'/api/village',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({argv})});assert.equal(testView(res).status,200);return res.json();};
+ const op=async (argv,status=200)=>{const res=await fetch(base+'/api/village',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({argv})});assert.equal(testView(res).status,status);return res.json();};
  const result=await op(['projects','guide',projectId]);assert.equal(result.result.available,true);assert.match(result.result.content,/同じProject/);
  assert.equal((await op(['projects','guide','other'])).result.available,false);
  assert.equal((await op(['projects','guide','../../etc/passwd'])).result.available,false);
- const created=(await op(['projects','create','default-policy-http','HTTP policy'])).result;
+ const partial=await op(['projects','create','default-policy-http','HTTP policy'],409);assert.equal(partial.ok,false);assert.match(partial.error,/configured local workshop/);const created=partial.result;
  const initial=(await op(['projects','guide',created.id])).result;assert.match(initial.content,/デフォルトの秘書方針/);assert.match(initial.content,/人間から明示的な実装指示があるまで、実装や工房への作業指示を行わない。相談・方針検討・案への同意だけでは、実装指示とみなさない。/);
  const endpoint=base+'/api/direct/human/projects/'+created.id+'/guide';
  const payload={revision:initial.revision,content:'# HTTP edited policy'};

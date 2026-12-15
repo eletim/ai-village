@@ -74,10 +74,10 @@ export class RequestFlow {
   const previous=this.run(extra.phase==='report'&&w.reportRunId?w.reportRunId:w.currentRunId)||(w.parentId?this.run(this.work(q,w.parentId).currentRunId):null);
   const r={id:randomUUID(),requestId:runKey(q.id,op),agentId:w.assignee,humanRequestId:q.id,workId:w.id,origin,instruction:text,travelContexts:structuredClone(previous?.contextTravelContexts||previous?.travelContexts||q.travelContexts||[]),attachments:structuredClone(previous?.contextAttachments||previous?.attachments||q.attachments||[]),createdAt:now(),achievement:'unverified',...extra};
   if(origin==='inbox')initializeResume(r,previous);
-  else if(extra.purposeContinuation)initializePurposeContinuation(r,previous,extra.purposeContinuation.human?'human':'agent');
+  else if(extra.purposeContinuation&&r.phase!=='report')initializePurposeContinuation(r,previous,extra.purposeContinuation.human?'human':'agent');
 
   else initializeRun(r,{actor:r.phase==='report'||origin==='result'?'program':origin==='delegation'||origin==='agent'?'agent':'human',parentRunId:w.parentId?this.work(q,w.parentId).currentRunId:null,resultOf:extra.resultId||null,recipientRunId:previous?.id||null});
-  if(previous&&previous.workId===w.id&&r.phase!=='report'&&!r.runModel.retryOf)r.runModel={...r.runModel,retryOf:previous.id};
+  if(previous&&previous.workId===w.id&&(r.phase!=='report'||extra.purposeContinuation)&&!r.runModel.retryOf)r.runModel={...r.runModel,retryOf:previous.id};
   this.d.data.runs.push(r);
   if(w.inbox&&['human','agent','delegation'].includes(origin)&&!w.inbox.length)w.inbox.push({id:randomUUID(),kind:'request',text,createdAt:r.createdAt,attempts:[r.id]});
   if(!node(q.requestGraph,w.id)){w.runIds.push(r.id);w.currentRunId=r.id;w.runAgents[r.id]=w.assignee;applyGraph(this.d.data,q,{type:'add',actor:w.createdBy||(w.parentId?'agent':'human'),request:w});}
@@ -303,9 +303,9 @@ export class RequestFlow {
   if(previous)return this.continueLocked(x,retry,{},'human');
   this.version(q,x.revision);
   if(!w.inbox)fail('旧形式の仕事は閲覧専用です。継続前に移行判断が必要です');
-  if(q.report)fail('旧報告専用実行は新方式へ移せません。保存された成果を確認してください');
+  if(q.report&&!q.commonRequests)fail('旧報告専用実行は新方式へ移せません。保存された成果を確認してください');
   if(x.agentId&&x.agentId!==w.assignee)fail('継続は同じ仕事・担当を使います。担当変更とは分けて判断してください');
-  const last=this.run(w.currentRunId),a=this.d.writableAgent(this.d.agent(w.assignee));
+  const last=this.run(q.report?w.reportRunId:w.currentRunId),a=this.d.writableAgent(this.d.agent(w.assignee));
   return this.d.locked(a.id,async()=>{
    const snapshot=await this.d.observe(a);
    if(!continuationBoundary(last,snapshot,a.runtime,a)||!agentControls(a).canSend)fail('現在の受付・終端・所有を確認できません。入力は再送しません');
@@ -464,7 +464,7 @@ export class RequestFlow {
  await this.dispatchReady(queued,wait);
  }
  async dispatchReady(queued=this.d.data.runs.filter(r=>runState(r)==='queued'&&(r.humanRequestId||r.conversationId)),wait=false){
- const eligible=[];for(const r of queued){const a=this.d.data.agents.find(a=>a.id===r.agentId);if(a&&!retirementRunAllowed(this.d.data,a,r)){await this.d.holdRetiredRun(r);continue;}eligible.push(r);}
+ const eligible=[];for(const r of queued){if(quarantinedRun(this.d.data,r))continue;const a=this.d.data.agents.find(a=>a.id===r.agentId);if(a&&!retirementRunAllowed(this.d.data,a,r)){await this.d.holdRetiredRun(r);continue;}eligible.push(r);}
  const first=new Map();for(const r of eligible.sort((a,b)=>a.createdAt.localeCompare(b.createdAt)))if(this.schedulable(r)&&!first.has(r.agentId))first.set(r.agentId,r);
  const dispatched=Promise.allSettled([...first.values()].map(r=>r.conversationId?this.d.units.agent(r.agentId,()=>this.dispatchQueued(r)):this.d.units.run(r.humanRequestId,()=>this.dispatchQueued(r))));
  if(wait){await dispatched;await Promise.allSettled([...this.dispatching.values()]);}

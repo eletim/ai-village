@@ -15,7 +15,7 @@ import {purposeFixture} from './purpose-fixture.js';
 test('new sessions install contract 5; legacy contract 3 text remains unchanged',async()=>{
  const d=new DirectAgents({dir:'/unused',notifier:{status:()=>({})}});d.save=async()=>{};
  const bodies=[];d.execute=async(_a,args)=>{bodies.push(args.at(-1));return JSON.stringify({installed:true,hash:inputHash(args.at(-1))});};
- const secretary={workspaceId:'ws-s',provider:'claude',location:'mayor'},leader={workspaceId:'ws-l',provider:'codex',location:'workshop'};
+ const secretary={id:'secretary',workspaceId:'ws-s',provider:'claude',location:'mayor'},leader={id:'leader',workspaceId:'ws-l',provider:'codex',location:'workshop'};
  await d.installInstructions(secretary);await d.installInstructions(leader);
  assert.match(bodies[0],/^<ai-village-instructions version="5">/);assert.equal(secretary.inputEnvelope.contract,5);assert.equal(secretary.inputEnvelope.mode,'startup-v2');assert.equal(startupContract(secretary),5);
  assert.match(bodies[1],/^<ai-village-instructions version="5">/);assert.equal(leader.inputEnvelope.contract,5);assert.equal(startupContract(leader),5);
@@ -75,14 +75,10 @@ test('contract 3 survives a restart; a contract 2 secretary keeps its envelope',
 
 // Migration (6): a contract 2 secretary adopts a newly created contract 3 session and becomes contract 3.
 import {fixture} from './inbox-fixture.js';
-test('a contract 2 secretary that adopts a contract 3 session runs on contract 3 afterwards',async t=>{
- const f=await fixture(t),s=f.service,[a,b]=f.agents;a.cwd='/fixture/work';s.data.workshops.push({id:a.workshopId,...a.connection,workplaces:[a.cwd]});
- Object.assign(b,{workshopId:a.workshopId,location:a.location,projectId:a.projectId,cwd:a.cwd,connection:structuredClone(a.connection)});
- assert.equal(a.location,'mayor');assert.equal(startupContract(a),2);
- b.inputEnvelope={mode:'startup-v2',hash:inputHash(s.rules.startup3()),contract:3};
- await s.adoptRuntime(a.id,{operationId:randomUUID(),revision:a.metadataRevision||0,replacementRevision:b.metadataRevision||0,replacementAgentId:b.id,handover:'版3への移行'});
- assert.equal(startupContract(a),3);assert.equal(a.inputEnvelope.hash,inputHash(s.rules.startup3()));
- const restarted=await f.restart();assert.equal(startupContract(restarted.agent(a.id)),3);assert.equal(restarted.agent(a.id).inputEnvelope.mode,'startup-v2');
+test('same-Agent exchange upgrades contract 2 to current contract 5 and archives the installed old contract',async t=>{
+ const {setup}=await import('./helpers/stopped-generation.mjs');const {s,a,x,restart}=await setup(t,'completed');assert.equal(startupContract(a),2);const old=structuredClone(a.inputEnvelope);
+ const receipt=await s.adoptRuntime(a.id,x);assert.equal(startupContract(a),5);assert.deepEqual(receipt.oldRuntime.inputEnvelope,old);
+ const restored=await restart();assert.equal(startupContract(restored.agent(a.id)),5);assert.equal(restored.agent(a.id).inputEnvelope.mode,'startup-v2');
 });
 
 import {changeRun} from '../server/run-lifecycle.mjs';
@@ -100,14 +96,8 @@ test('contract 3 reconciliation keeps the installed version even when delivery i
  assert.equal(d.instructionStatus(f.agents[2].id).requiredContract,2);
 });
 
-test('a newly adopted contract 3 runtime gets the policy once; the old runtime retains its history',async t=>{
- const {f,d,secretary:a,say}=await contract3(t);await say('最初の会話');const seen=a.secretaryGuideSeen,b=f.agents[1];
- a.cwd='/fixture/work';d.data.workshops.push({id:a.workshopId,...a.connection,workplaces:[a.cwd]});
- Object.assign(b,{workshopId:a.workshopId,location:a.location,projectId:a.projectId,cwd:a.cwd,connection:structuredClone(a.connection)});
- b.inputEnvelope={mode:'startup-v2',hash:inputHash(d.rules.startup3()),contract:3};
- await d.prepareRuntime(a.id,{operationId:randomUUID(),revision:a.metadataRevision||0});
- await d.adoptRuntime(a.id,{operationId:randomUUID(),revision:a.metadataRevision,replacementRevision:b.metadataRevision||0,replacementAgentId:b.id,handover:'新セッションへ移行'});
- assert.equal(b.secretaryGuideSeen,seen);assert.equal(a.secretaryGuideSeen,undefined);
- assert.match((await say('移行後の会話')).text,/^Projectの方針が更新されました/);
- assert.doesNotMatch((await say('次の会話')).text,/Projectの方針/);
+test('same-Agent exchange clears only new-session policy receipt and archives old receipt',async t=>{
+ const {setup}=await import('./helpers/stopped-generation.mjs');const {s,a,x}=await setup(t,'completed');
+ a.secretaryGuideSeen='old-policy-revision';a.inputEnvelope={mode:'startup-v2',hash:inputHash(s.rules.startup3()),contract:3};
+ const receipt=await s.adoptRuntime(a.id,x);assert.equal(receipt.oldRuntime.secretaryGuideSeen,'old-policy-revision');assert.equal(receipt.oldRuntime.inputEnvelope.contract,3);assert.equal(a.secretaryGuideSeen,undefined);assert.equal(a.inputEnvelope.contract,5);
 });

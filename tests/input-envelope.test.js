@@ -31,7 +31,7 @@ test('startup instructions append to owned PurpleMux provider prompts and never 
 
 test('unavailable startup integration requires migration durably; only exact installation receipt enables short mode',async()=>{
  const d=new DirectAgents({dir:'/unused',notifier:{status:()=>({})}});d.save=async()=>{};
- const a={workspaceId:'ws-owned',provider:'claude'};
+ const a={id:'fixture-agent',workspaceId:'ws-owned',provider:'claude'};
  d.execute=async()=>JSON.stringify({installed:true,hash:'wrong'});await d.installInstructions(a);assert.equal(a.inputEnvelope.mode,'migration-required');
  d.execute=async()=>{throw Error('unsupported host');};await d.installInstructions(a);assert.equal(a.inputEnvelope.mode,'migration-required');
  d.execute=async(_a,args)=>JSON.stringify({installed:true,hash:inputHash(args.at(-1))});await d.installInstructions(a);assert.equal(a.inputEnvelope.mode,'startup-v2');

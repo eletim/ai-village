@@ -9,7 +9,7 @@ function setup(){
  return {d,p,a,calls,lose:()=>lose=true};
 }
 test('legacy preparation retains the running identity; uncertain workspace receipt is queried',async()=>{
- const f=setup(),before=structuredClone(f.a),x={operationId:'migration-one',revision:2};f.lose();await assert.rejects(prepareProjectMigration(f.d,f.p.id,x),/lost receipt/);
+ const f=setup(),before=structuredClone(f.a),x={operationId:'migration-one',revision:2};f.lose();const partial=await prepareProjectMigration(f.d,f.p.id,x);assert.equal(partial.workspaceMigration.state,'unknown');assert.match(partial.workspaceError,/lost receipt/);
  assert.deepEqual(f.a,before);await prepareProjectMigration(f.d,f.p.id,x);assert.equal(f.p.workspaceMigration.state,'prepared');assert.equal(f.p.workspaceMode,'project');assert.deepEqual(f.a,before);assert.equal(f.calls.filter(c=>c[1]==='create').length,1);assert(!f.calls.some(c=>['stop','send','delete'].includes(c[1])));
  await assert.rejects(prepareProjectMigration(f.d,f.p.id,{...x,operationId:'another-op'}),/既存/);
 });

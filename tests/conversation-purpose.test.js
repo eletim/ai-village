@@ -6,15 +6,16 @@ import {purposeView,conversationDisplayMode} from '../server/conversation-purpos
 import {runState} from '../server/run-lifecycle.mjs';
 import {VillageOperations} from '../server/operations.mjs';
 import {purposeFixture} from './purpose-fixture.js';
+const follow=(f,x)=>f.service.conversations.followup({conversationId:x.conversationId,actorRunId:x.actorRunId,operationId:x.operationId,purposeId:x.continuesRequestId,instruction:x.instruction});
 test('secretary evaluates, autonomously continues with original permission, and explicitly reports achievement',async t=>{
  const {f,human,auth,first,completeJob,args,view}=await purposeFixture(t);
  const one=await completeJob(first);
  assert.equal(f.service.snapshot().agents.find(a=>a.id===human.agentId).conversationWork.jobs[0].code,'evaluating');
  const input={...args(one),continuesRequestId:first.humanRequestId,instruction:'不足部分だけを修正。実施済み操作は繰り返さない',authorization:auth};delete input.humanRequestId;
- const next=await f.service.conversations.job(input);
- assert.deepEqual(await f.service.conversations.job(input),next);
- await assert.rejects(f.service.conversations.job({...input,operationId:randomUUID()}),/後続/);
- assert.equal(view().requestIds.length,2);assert.equal(Object.values(f.service.snapshot().reviews).flatMap(x=>x.attentionRequestIds).length,0);assert.equal(view().decision.kind,'continue');
+ const next=await follow(f,input);
+ assert.deepEqual(await follow(f,input),next);
+ assert.deepEqual(await follow(f,{...input,operationId:randomUUID()}),next);
+ assert.equal(view().requestIds.length,1);assert.equal(Object.values(f.service.snapshot().reviews).flatMap(x=>x.attentionRequestIds).length,0);assert.equal(view().decision.kind,'resume');
  await f.complete(one.delivery);assert.equal(conversationDisplayMode(f.service.data,one.delivery),'progress');
  const two=await completeJob(next);
  const decision={...args(two,1),decision:'accept'};
@@ -30,11 +31,11 @@ test('secretary evaluates, autonomously continues with original permission, and 
  assert(!f.notifications.some(n=>n.content.includes(one.delivery.id)));
  await f.restart();assert.equal(view().decision.state,'committed');assert.equal((await f.service.conversations.decide(decision)).version,2);
 });
-test('normal reply without a decision does not adopt a result or notify achievement',async t=>{
+test('normal reply is delivered without adopting a legacy result or claiming achievement',async t=>{
  const {f,first,completeJob,view}=await purposeFixture(t),one=await completeJob(first);
  await f.service.conversations.display({conversationId:one.delivery.conversationId,actorRunId:one.delivery.id,operationId:randomUUID(),mode:'reply',expectedVersion:0});
- await f.complete(one.delivery);assert.equal(view().decision,null);assert.equal(conversationDisplayMode(f.service.data,one.delivery),'progress');
- assert(!f.notifications.some(n=>n.content.includes(one.delivery.id)));
+ await f.complete(one.delivery);assert.equal(view().decision,null);assert(f.notifications.some(n=>n.content.includes(one.delivery.id)));
+ assert.notEqual(view().decision?.kind,'accept');
 });
 test('failure and a later human input never commit an earlier accept; no automatic work replay',async t=>{
  for(const late of [false,true]){
@@ -54,15 +55,15 @@ test('explicit question is visible only after normal reply and old permission su
  const job=f.service.snapshot().agents.find(a=>a.id===human.agentId).conversationWork.jobs[0];
  assert.equal(job.code,'human-question');assert.equal(job.questionText,question.question);assert.equal(view().decision.state,'committed');
  const r=await f.service.send(human.agentId,{mode:'conversation',requestId:randomUUID(),instruction:'12月1日です'});await f.submit(r);
- const second=await f.service.conversations.job({...args(one,1),actorRunId:r.id,continuesRequestId:first.humanRequestId,authorization:auth,instruction:'指定日で残作業だけ進める'}); // job can use original delivered permission
+ const second=await follow(f,{...args(one,1),actorRunId:r.id,continuesRequestId:first.humanRequestId,authorization:auth,instruction:'指定日で残作業だけ進める'}); // job can use original delivered permission
  await f.service.conversations.amend({conversationId:r.conversationId,actorRunId:r.id,operationId:randomUUID(),humanRequestId:second.humanRequestId,authorization:auth,instruction:'公開日は12月1日'});
- assert.equal(f.service.flow.inputs(second.humanRequestId,second.workId).length,2);
+ assert.equal(f.service.flow.inputs(second.humanRequestId,second.workId).length,3);
 });
 test('stale versions, undelivered result, permission substitution, post-arrival decision and response loss are fenced',async t=>{
  const {f,human,auth,first,completeJob,args}=await purposeFixture(t),one=await completeJob(first);
  await assert.rejects(f.service.conversations.decide({...args(one,5),decision:'accept'}),/version/);
  await assert.rejects(f.service.conversations.decide({...args(one),deliveryId:'foreign',decision:'accept'}),/正式配送/);
- await assert.rejects(f.service.conversations.job({...args(one),continuesRequestId:first.humanRequestId,authorization:{...auth,quote:'修正'},instruction:'残作業'}),/元の許可/);
+ await assert.rejects(f.service.conversations.followup({conversationId:human.conversationId,actorRunId:one.delivery.id,operationId:randomUUID(),purposeId:first.humanRequestId,authorization:{...auth,quote:'修正'},instruction:'残作業'}),/追加権限/);
  const command=new VillageOperations({dir:f.options.dir},null,{direct:f.service}).commands.find(c=>c.name==='conversations decide');
  const input={...args(one),decision:'question',question:'どちらを公開しますか'};
  const receipt=await command.run([JSON.stringify(input)]);assert.deepEqual(await command.run([JSON.stringify(input)]),receipt);
@@ -100,10 +101,10 @@ test('save failure does not leave a successor or decision; retry is one operatio
  const {f,auth,first,completeJob,args,view}=await purposeFixture(t),one=await completeJob(first);
  const input={...args(one),continuesRequestId:first.humanRequestId,authorization:auth,instruction:'不足だけ修正'};
  const write=f.service.store.write;f.service.store.write=async()=>{throw Error('disk failure');};
- await assert.rejects(f.service.conversations.job(input),/disk failure/);
+ await assert.rejects(follow(f,input),/disk failure/);
  f.service.store.write=write;
  assert.equal(view().version,0);assert.equal(view().requestIds.length,1);
- await f.service.conversations.job(input);assert.equal(view().requestIds.length,2);
+ await follow(f,input);assert.equal(view().requestIds.length,1);
 });
 test('a failed judgment can be reconsidered after restart without replaying the completed execution',async t=>{
  const {f,human,first,completeJob,args,view}=await purposeFixture(t),one=await completeJob(first);
@@ -118,9 +119,8 @@ test('post-achievement correction requires a later delivered human input and kee
  await f.service.conversations.decide({...args(one),decision:'accept'});await f.complete(one.delivery);
  const r=await f.service.send(human.agentId,{mode:'conversation',requestId:randomUUID(),instruction:'成果のこの箇所を修正してください'});await f.submit(r);
  const x={...args(one,1),actorRunId:r.id,continuesRequestId:first.humanRequestId,authorization:auth,instruction:'指摘箇所だけ修正'};
- await assert.rejects(f.service.conversations.job(x),/reopenRunId/);
- const next=await f.service.conversations.job({...x,reopenRunId:r.id});
- assert.equal(next.purposeId,first.humanRequestId);assert.equal(view().decision.reopenRunId,r.id);
+ const next=await follow(f,x);
+ assert.equal(next.purposeId,first.humanRequestId);assert.equal(next.workId,first.workId);assert.equal(f.service.data.requests.length,1);
 });
 test('a real question or achieved report is not hidden by continuation of another purpose in the same reply',async t=>{
  const {f,human,auth,first,completeJob,args}=await purposeFixture(t),one=await completeJob(first);
@@ -128,14 +128,14 @@ test('a real question or achieved report is not hidden by continuation of anothe
  const second=await f.service.conversations.job({conversationId:human.conversationId,actorRunId:one.delivery.id,operationId:randomUUID(),instruction:'別の目的',authorization:auth});
  await f.complete(one.delivery);const two=await completeJob(second);
  await f.service.conversations.decide({...args(one),actorRunId:two.delivery.id,decision:'question',question:'AとBのどちらにしますか'});
- await f.service.conversations.job({...args(two),continuesRequestId:second.humanRequestId,authorization:auth,instruction:'別目的の不足だけ修正'});
+ await follow(f,{...args(two),continuesRequestId:second.humanRequestId,authorization:auth,instruction:'別目的の不足だけ修正'});
  await f.complete(two.delivery);
  assert.equal(conversationDisplayMode(f.service.data,two.delivery),'reply');
  assert(f.notifications.some(n=>n.content.includes(two.delivery.id)));
 });
 test('historical actor cannot read a later continuation instruction or decision material',async t=>{
  const {f,human,auth,first,completeJob,args}=await purposeFixture(t),one=await completeJob(first);
- await f.service.conversations.job({...args(one),continuesRequestId:first.humanRequestId,authorization:auth,instruction:'FUTURE_SECRET_INSTRUCTION',reason:'FUTURE_SECRET_REASON'});
+ await follow(f,{...args(one),continuesRequestId:first.humanRequestId,authorization:auth,instruction:'FUTURE_SECRET_INSTRUCTION',reason:'FUTURE_SECRET_REASON'});
  const past=f.service.conversations.get(human.conversationId,human.id);
  assert(!JSON.stringify(past).includes('FUTURE_SECRET'));
 });

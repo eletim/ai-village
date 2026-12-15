@@ -25,9 +25,9 @@ test('internal result review is not an answer; formally accepted result is',asyn
  await f.complete(delivery);
  assert.equal(f.service.snapshot().agents.find(a=>a.id===delivery.agentId).answerComplete,true);
 });
-test('undecided result completion remains internal progress',async t=>{
+test('normal reply to a legacy result is visible without claiming adoption',async t=>{
  const {f,completeJob,first}=await purposeFixture(t);t.after(()=>f.service.close());const {delivery}=await completeJob(first);await f.complete(delivery);
- assert.equal(f.service.snapshot().agents.find(a=>a.id===delivery.agentId).answerComplete,false);
+ assert.equal(f.service.snapshot().agents.find(a=>a.id===delivery.agentId).answerComplete,true);assert.equal(f.service.data.conversations[0].purposeDecisions?.length||0,0);
 });
 test('stale view revision cannot clear the next unread normal answer',async t=>{
  const f=await fixture(t);t.after(()=>f.service.close());const a=f.agents[0];a.projectId=(await f.service.putProject({requestId:randomUUID(),name:'Read boundary'})).id;

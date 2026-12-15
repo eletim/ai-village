@@ -17,7 +17,7 @@ export async function prepareProjectMigration(d,id,x){
    p.workspaceMode='project';p.revision++;await d.save();
   }
   // ensureProjectWorkspace records intent and queries uncertain receipts; no replay.
-  for(const item of p.workspaceMigration.legacy){const a=d.agent(item.agentId);await ensureProjectWorkspace(d,p,a);}
+  try{for(const item of p.workspaceMigration.legacy){const a=d.agent(item.agentId);await ensureProjectWorkspace(d,p,a);}}catch(error){if(error.persistenceFailure)throw error;p.workspaceMigration.state='unknown';p.workspaceError=error.message;await d.save();return structuredClone(p);}
   p.workspaceMigration.state='prepared';await d.save();return structuredClone(p);
  });
 }
