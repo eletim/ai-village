@@ -19,3 +19,15 @@ test('unknown response retains draft and operation across reload without creatin
 test('successful exchange discards the old stop snapshot and disables another exchange',async({page})=>{const {ui,calls}=await fixture(page,'success');await ui.getByLabel('引継ぎ内容').fill('残成果のみ継続');await ui.getByRole('button',{name:'このAgentのセッションを交換',exact:true}).click();await expect(ui).toContainText('セッション交換を確認しました');await expect(ui.getByRole('button',{name:'このAgentのセッションを交換',exact:true})).toBeDisabled();await expect(ui).not.toContainText('管理対象の停止記録があります');expect(calls).toHaveLength(1);});
 
 test('success followed by failed refresh never restores exchange permission',async({page})=>{const {ui,calls}=await fixture(page,'success-get-fails');await ui.getByLabel('引継ぎ内容').fill('保持');await ui.getByRole('button',{name:'このAgentのセッションを交換',exact:true}).click();await expect(ui).toContainText('セッション交換を確認しました');await expect(ui.getByRole('button',{name:'このAgentのセッションを交換',exact:true})).toHaveCount(0);await expect(ui).not.toContainText('管理対象の停止記録があります');expect(calls).toHaveLength(1);});
+
+test('prepared state explains held queued input without dispatch or replay',async({page})=>{
+ const {ui,calls,state}=await fixture(page,'success');state.agents[0].runtimeUpgrade={state:'prepared'};
+ state.runs=[{id:'held',agentId:'old',runModel:{state:{kind:'queued'},facts:[]}}];
+ await ui.getByRole('button',{name:'状態を再確認'}).click();await expect(ui).toContainText('prepareだけでは修復されません');await expect(ui).toContainText('同じrunを配送');expect(calls).toHaveLength(0);
+});
+
+test('managed remote session is supported; uncertain history still requires operator review',async({page})=>{
+ const {ui,calls,state}=await fixture(page,'success');state.agents[0].connection.connectionType='ssh';state.agents[0].managedSlot={id:'slot'};
+ await ui.getByRole('button',{name:'状態を再確認'}).click();await expect(ui).not.toContainText('この接続先のセッション交換は未対応');await expect(ui.getByRole('button',{name:'このAgentのセッションを交換',exact:true})).toBeEnabled();
+ state.runs=[{id:'old-unknown',agentId:'old',runModel:{state:{kind:'ended',outcome:'unconfirmed'}}}];await ui.getByRole('button',{name:'状態を再確認'}).click();await expect(ui.getByRole('button',{name:'このAgentのセッションを交換',exact:true})).toBeDisabled();expect(calls).toHaveLength(0);
+});

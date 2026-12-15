@@ -1,0 +1,11 @@
+# Blokus移行契約の復旧
+
+対象は同Agent b60e3125。2026-11-26の旧交換記録でreplacementAgentId 442c7002が使われ、そのrulesAgentIdが12月14日の同Agent交換へコピーされた。短い移行応答とsession一致だけでは、登録IDと実契約の整合を証明できなかった。前回検証不足として訂正する。
+
+新候補のrulesAgentIdを登録IDに固定し、交換記録のoldRuntime/newRuntimeへ接続契約を保全する。既存セッションの契約を上書きしない。不一致はinstructionsで明示し、配送を保留する。
+
+prepareは配送保留だけで、起動済み契約の修復ではない。従来は停止後のtarget-unavailable判定がprepare判定より先にあり、未送信queuedを失敗化し得た。準備中・結果不明候補の保留を先に判定する。
+
+明示準備済みのpreserveEndedHistory交換では、送信事実なし（facts空、dispatchAttemptedAt/unknownSince/sessionId/turnId/inputIdなし）のqueuedのみ同じID・本文で保持できる。交換中の変更は全runのdigest再照合で拒否。sent/running/送信証拠ありは拒否。過去ended/unconfirmedは変更しない。instructionsは利用可能な履歴保全オプションを示す。UIはprepare後の手順と既存queuedに追加followup不要であることを説明し、管理対象遠隔を未対応とは表示しない。
+
+検証: 関連Node34件成功。remote契約IDの修復、旧契約保存、queued/未確認履歴/仕事グラフ不変、停止後の保留を含む。旧adopted-fresh-dispatch11件は廃止された別Agent交換payloadを使い失敗し、変更前でも全11件同じ失敗を確認。既存失敗を成功扱いしない。ブラウザー検証・本村反映・復旧証拠は /tmp/village-blokus-runtime-repair-20261216/ に保存する。
