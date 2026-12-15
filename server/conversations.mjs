@@ -3,7 +3,7 @@ import {ownsResponse} from './run-lifecycle.mjs';
 import {diagnosticReports} from './diagnostic-reports.mjs';
 import {diagnosticRegistration} from './diagnostic-purpose.mjs';
 import {inputScope,addressedScope,resolveInput,resolveInformation,inputContext,informationText} from './conversation-input-scope.mjs';
-import {continuationBoundary} from './purpose-continuation.mjs';
+import {continuationBoundary,continuationScopeIntact} from './purpose-continuation.mjs';
 import {SecretaryRelay} from './secretary-relay.mjs';
 import {recoverMissingDecision,resultSourceEvent,retireDecisionReminder} from './conversation-decision-recovery.mjs';
 import {resolveFollowup} from './conversation-followup.mjs';
@@ -318,8 +318,14 @@ export class Conversations {
      if(x.deliveryId)this.recordPurpose(c,actor,{...x,reason:x.instruction},{q,event:{id:x.deliveryId}},'resume');
      receipt={humanRequestId:q.id,workId:w.id,runId:r.id,previousRunId:previous.id,purposeId:purposeId(q),action:'continue-purpose'};
     }else if(action==='amend'){
+     const reserved=this.d.flow.run(w.currentRunId);
+     // This authorized supplement is part of the same unsent continuation.
+     // Advance only its still-valid reservation, atomically with this input;
+     // never repair stale authority or a transmission that already began.
+     const extendReservation=reserved?.purposeContinuation?.actorRunId===actor.id&&reserved.runModel.state.kind==='queued'&&!reserved.dispatchAttemptedAt&&continuationScopeIntact(this.d,reserved);
      const id=randomUUID();
      applyGraph(this.d.data,q,{type:'supplement',actor:'agent',requestId:w.id,input:{id,kind:'supplement',text:x.instruction,createdAt:now(),attempts:[],source:{actor:'agent',actorRunId:actor.id,operation:'supplement'}}});
+     if(extendReservation)reserved.purposeContinuation.revision=q.revision+1;
      const current=rootNode(q);if(current.conversationWait)current.conversationWait.answerInputId=id;
      const pv=purposeView(this.d.data,q),previous=pv.decision;
      if(previous?.kind==='question'&&previous.humanRequestId===q.id){
