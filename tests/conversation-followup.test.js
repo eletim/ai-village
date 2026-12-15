@@ -75,3 +75,44 @@ test('native input arriving during contract verification prevents a reserved con
  await f.service.tick();assert.equal(injected,true);assert.equal(f.sent.filter(s=>s.agentId===r.agentId).length,before);
  assert.equal(f.service.flow.run(receipt.runId).runModel.state.reason,'dispatch-boundary-changed');
 });
+
+for(const stale of [false,true])test('multiple held followups '+(stale?'cannot bless an already stale reservation':'preserve the same authorized continuation and ordered inputs'),async t=>{
+ const {continuationScopeIntact}=await import('../server/purpose-continuation.mjs');
+ const {f,human,first,completeJob}=await purposeFixture(t),one=await completeJob(first);
+ const a=f.service.agent(f.service.flow.run(first.runId).agentId);a.runtimeUpgrade={state:'prepared'};
+ const receipt=await invoke(f,input(human,first.humanRequestId,one.delivery.id,'first held correction'));
+ const queued=f.service.flow.run(receipt.runId),q=f.service.flow.root(first.humanRequestId),before=f.sent.length;
+ assert.equal(queued.runModel.state.kind,'queued');assert(continuationScopeIntact(f.service,queued));
+ if(stale)q.revision++;
+ const oldRevision=queued.purposeContinuation.revision;
+ const second=input(human,first.humanRequestId,one.delivery.id,'second held correction');await invoke(f,second);
+ assert.equal(continuationScopeIntact(f.service,queued),!stale);
+ assert.equal(queued.purposeContinuation.revision,stale?oldRevision:q.revision);
+ assert.equal(f.service.flow.work(q,first.workId).currentRunId,queued.id);
+ assert.deepEqual(f.service.flow.inputs(q.id,first.workId).slice(-2).map(i=>i.text),['first held correction','second held correction']);
+ await invoke(f,second);assert.equal(f.service.flow.inputs(q.id,first.workId).filter(i=>i.text==='second held correction').length,1);
+ await f.complete(one.delivery);await f.restart();await f.service.tick();
+ assert.equal(f.sent.length,before);assert.equal(f.service.flow.run(queued.id).runModel.state.kind,'queued');
+ if(!stale){delete f.service.agent(a.id).runtimeUpgrade;await f.service.tick();await f.submit(f.service.flow.run(queued.id));await f.service.tick();assert.equal(f.sent.length,before+1);assert.equal(f.service.flow.run(queued.id).runModel.facts.filter(f=>f.type==='input').length,1);}
+});
+
+test('failed supplement persistence rolls back both input and continuation reservation',async t=>{
+ const {f,human,first,completeJob}=await purposeFixture(t),one=await completeJob(first),a=f.service.agent(f.service.flow.run(first.runId).agentId);
+ a.runtimeUpgrade={state:'prepared'};
+ const receipt=await invoke(f,input(human,first.humanRequestId,one.delivery.id,'first reservation'));
+ const q=f.service.flow.root(first.humanRequestId),before=structuredClone(q),r=structuredClone(f.service.flow.run(receipt.runId)),write=f.service.store.write;
+ f.service.store.write=async()=>{throw Error('fixture supplement persistence failure');};
+ await assert.rejects(invoke(f,input(human,q.id,one.delivery.id,'must not persist')),/persistence failure/);f.service.store.write=write;
+ assert.deepEqual(f.service.flow.root(q.id),before);assert.deepEqual(f.service.flow.run(r.id),r);
+});
+test('later human authority cannot refresh an older queued continuation through amend',async t=>{
+ const {continuationScopeIntact}=await import('../server/purpose-continuation.mjs');
+ const {f,human,first,completeJob}=await purposeFixture(t),one=await completeJob(first),a=f.service.agent(f.service.flow.run(first.runId).agentId);
+ a.runtimeUpgrade={state:'prepared'};
+ const receipt=await invoke(f,input(human,first.humanRequestId,one.delivery.id,'old reservation'));
+ await f.complete(one.delivery);
+ const later=await f.service.send(human.agentId,{mode:'conversation',requestId:randomUUID(),instruction:'後着条件を確認して同じ目的に補足してください'});await f.submit(later);
+ const reserved=f.service.flow.run(receipt.runId),version=reserved.purposeContinuation.revision;
+ await invoke(f,input(human,first.humanRequestId,later.id,'new authority supplement'));
+ assert.equal(reserved.purposeContinuation.revision,version);assert.equal(continuationScopeIntact(f.service,reserved),false);assert.equal(reserved.runModel.state.kind,'queued');
+});
