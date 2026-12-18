@@ -1,24 +1,41 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';
-import {fixture} from './inbox-fixture.js';
-const p={version:1,provider:'claude',model:'claude-sonnet-5',effort:'high'};
-async function setup(t){
- const f=await fixture(t),s=f.service,[a,b]=f.agents;a.cwd='/fixture';s.data.workshops.push({id:a.workshopId,...a.connection,workplaces:[a.cwd]});Object.assign(b,{workshopId:a.workshopId,location:a.location,projectId:a.projectId,cwd:a.cwd,connection:structuredClone(a.connection)});
- const statuses=new Map();for(const [i,x] of [a,b].entries()){x.provider='claude';x.launchProfile=structuredClone(p);const sid=`11111111-1111-4111-8111-11111111111${i}`;const native=f.runtimes.get(x.id);native.sessionId=sid;statuses.set(x.workspaceId,{alive:true,cliState:'idle',agentProviderId:'claude',agentSessionId:sid,lastEvent:{name:'session-start',at:1,seq:1},launchEvidence:{receipt:{profile:p,workspaceId:x.workspaceId,tabId:x.tabId,sessionName:x.sessionName,sessionId:sid,appliedAt:'2026-01-01T00:00:00Z'},startup:{sessionId:sid,model:p.model,source:'startup',observedAt:'2026-01-01T00:00:00Z'}}});delete x.inputEnvelope.sessionId;delete x.observedSessionId;}
- s.runtime=async x=>structuredClone(f.runtimes.get(x.workspaceId.replace(/^ws-/,'')));
- const original=s.observationPmux.bind(s);s.observationPmux=async(x,...args)=>args[1]==='status'?structuredClone(statuses.get(x.workspaceId)):original(x,...args);
- const r=await s.send(a.id,{instruction:'old normal',requestId:randomUUID()});assert.equal(f.sent.length,1,JSON.stringify({r,a}));await f.submit(r);await s.flow.finish({humanRequestId:r.humanRequestId,workId:r.workId,runId:r.id,operationId:randomUUID(),inputs:[s.flow.inputs(r.humanRequestId,r.workId)[0].id],results:[]});await f.complete(r);
- const fresh=f.runtimes.get(b.id);fresh.available=false;fresh.unrecorded=true;delete fresh.fileIdentity;delete fresh.cursor;
- await s.prepareRuntime(a.id,{operationId:randomUUID(),revision:0});const queued=await s.send(a.id,{instruction:'new queued',requestId:randomUUID()});
- return {f,s,a,b,r,queued,statuses,x:{operationId:randomUUID(),revision:1,replacementRevision:0,replacementAgentId:b.id,handover:'old completed; no external effect'}};
-}
-test('real observe/adopt/dispatch preserves history and queued ID, sends first input once',async t=>{const z=await setup(t),{s,a,b,r,queued,f,x}=z,before=structuredClone(r);const receipt=await s.adoptRuntime(a.id,x);assert(receipt.freshProof);assert.deepEqual(r,before);assert.deepEqual(await s.adoptRuntime(a.id,x),receipt);await s.attemptRun(queued);await s.attemptRun(queued);assert.equal(f.sent.length,2);assert.equal(queued.agentId,a.id);assert.equal(queued.agentSessionId,a.runtime.agentSessionId);assert.equal(b.runtimeRetiredTo,a.id);assert.deepEqual(r,before);});
-test('save failure rolls proof back; replay same operation preserves immutable proof',async t=>{const {s,a,b,x}=await setup(t),save=s.save.bind(s),old=a.workspaceId;s.save=async()=>{if(a.runtimeMigrations?.length)throw Error('proof-disk');await save();};await assert.rejects(s.adoptRuntime(a.id,x),/proof-disk/);assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);s.save=save;const receipt=await s.adoptRuntime(a.id,x);assert(receipt.freshProof);assert.deepEqual(await s.adoptRuntime(a.id,x),receipt);assert.equal(a.runtimeMigrations.length,1);assert.equal(b.runtimeRetiredTo,a.id);});
-for(const scenario of ['edited','removed','new-send','restart-event','contract-before-save'])test('holds queued on '+scenario,async t=>{const {s,a,r,queued,f,x,statuses}=await setup(t);await s.adoptRuntime(a.id,x);
- if(scenario==='edited')r.finalOutput='changed';if(scenario==='removed')s.data.runs=s.data.runs.filter(v=>v!==r);if(scenario==='new-send')s.data.runs.push({...structuredClone(r),id:randomUUID(),sessionId:null});if(scenario==='restart-event')delete statuses.get(a.workspaceId).lastEvent;
- if(scenario==='contract-before-save'){const verify=s.verifyInstructions.bind(s);s.verifyInstructions=async x=>{await verify(x);r.finalOutput='changed during await';};}
- await s.attemptRun(queued);assert.equal(f.sent.length,1);assert.equal(queued.runModel.state.kind,'queued');assert.equal(queued.dispatchAttemptedAt,undefined);
+import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID,createHash} from 'node:crypto';
+import {setup,managedSetup} from './helpers/stopped-generation.mjs';
+import {verifyInstructionsScript} from '../server/input-envelope.mjs';
+const hash=s=>createHash('sha256').update(s).digest('hex');
+// Same-Agent adoption replaces donor mutation. Each test checks the retained queue/history and external calls.
+test('same-Agent adoption, first launch and native input keep the original queued run exactly once',async t=>{
+ const f=await setup(t),{s,a,x,queued,calls}=f;await s.adoptRuntime(a.id,x);
+ const launches=[],native={available:true,sessionId:'fresh-native',fileIdentity:'file',cursor:0,inputs:[],turns:[]};let evidence;
+ const pmux=s.pmux;s.pmux=async(agent,...args)=>{
+  if(args[1]==='initial-launch'){const input=JSON.parse(args[2]);launches.push(input);evidence={...input,bodyHash:hash(input.body),state:'started',processMatches:true,receipt:{workspaceId:a.workspaceId,tabId:input.tabId,sessionName:'fresh-pane'},stages:{}};return evidence;}
+  if(args[1]==='initial-status')return evidence;
+  if(args[1]==='status')return {alive:true,cliState:native.inputs.length?'busy':'idle',agentSessionId:native.sessionId};
+  return pmux(agent,...args);
+ };
+ s.runtime=async()=>structuredClone(native);s.observationPmux=s.pmux;s.verifyInstructions=async()=>true;
+ await s.attemptRun(queued);await s.observe(a);assert.equal(launches.length,1);assert.equal(queued.id,launches[0].runId);
+ const turnId=randomUUID();native.cursor=10;native.inputs.push({id:'native-input',turnId,hash:hash(launches[0].body),text:launches[0].body,offset:10,explicitTurn:true,source:'response'});native.turns.push({id:turnId,state:'running',output:''});
+ await s.observe(a);await s.attemptRun(queued);assert.equal(queued.runModel.state.kind,'running');assert.equal(queued.runModel.facts.filter(f=>f.type==='input').length,1);assert.equal(launches.length,1);assert.equal(calls.filter(c=>c[1]==='create').length,1);
 });
-test('adoption persist rechecks the captured old history before recording proof',async t=>{const {s,a,r,x,f}=await setup(t),persist=s.persist.bind(s),old=a.workspaceId;let changed=false;s.persist=async fn=>{if(!changed&&fn.toString().includes('adoptionFreshProof')){changed=true;r.finalOutput='changed before atomic swap';}return persist(fn);};await assert.rejects(s.adoptRuntime(a.id,x),/証明が変化/);assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);assert.equal(f.sent.length,1);});
-test('persisted receipt is idempotent after restart, but missing startup event still holds first input',async t=>{const {s,a,x,f,queued,statuses}=await setup(t),receipt=await s.adoptRuntime(a.id,x);const restarted=await f.restart();assert.deepEqual(await restarted.adoptRuntime(a.id,x),receipt);restarted.runtime=async x=>structuredClone(f.runtimes.get(x.workspaceId.replace(/^ws-/,'')));restarted.observationPmux=async x=>{const status=structuredClone(statuses.get(x.workspaceId));delete status.lastEvent;return status;};await restarted.attemptRun(restarted.flow.run(queued.id));assert.equal(f.sent.length,1);assert.equal(restarted.flow.run(queued.id).runModel.state.kind,'queued');});
-test('live identity lost during contract verification is re-observed before dispatch',async t=>{const {s,a,queued,f,x,statuses}=await setup(t);await s.adoptRuntime(a.id,x);const verify=s.verifyInstructions.bind(s);s.verifyInstructions=async a=>{await verify(a);statuses.get(a.workspaceId).agentSessionId=randomUUID();};await s.attemptRun(queued);assert.equal(f.sent.length,1);assert.equal(queued.dispatchAttemptedAt,undefined);});
-test('adoption persist rejects nested contract mutation without rewriting captured proof',async t=>{const {s,a,b,x}=await setup(t),persist=s.persist.bind(s),old=a.workspaceId;s.persist=async fn=>{if(fn.toString().includes('adoptionFreshProof'))b.inputEnvelope.hash='changed inside wait';return persist(fn);};await assert.rejects(s.adoptRuntime(a.id,x),/証明が変化/);assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);});
+for(const when of ['intent','external-result','adoption'])test('save failure at '+when+' never repeats candidate allocation',async t=>{
+ const {s,a,x,calls}=await setup(t),save=s.store.write.bind(s.store),old=a.workspaceId;let injected=false;
+ s.store.write=async(...args)=>{if(!injected&&(when==='intent'&&a.runtimeUpgrade?.state==='creating'||when==='external-result'&&a.runtimeUpgrade?.candidate?.workspaceId||when==='adoption'&&a.runtimeMigrations?.length)){injected=true;throw Error('fixture-disk');}return save(...args);};
+ await assert.rejects(s.adoptRuntime(a.id,x),/fixture-disk/);assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);
+ const created=calls.filter(c=>c[1]==='create').length;s.store.write=save;const result=await s.adoptRuntime(a.id,x);
+ if(when==='intent'){assert.equal(created,0);assert.equal(result.agentId,a.id);}
+ else{assert.ok(result.candidate);assert.equal(calls.filter(c=>c[1]==='create').length,created);}
+});
+for(const alteration of ['history','candidate','stop'])test('atomic adoption refuses late '+alteration+' mutation without rewriting history',async t=>{
+ const {s,a,x,queued}=await managedSetup(t),old=a.workspaceId;
+ const persist=s.persist.bind(s);s.persist=fn=>{if(fn.toString().includes('const keys=')){
+  if(alteration==='history')queued.instruction='later input';
+  if(alteration==='candidate')a.runtimeUpgrade.candidate.inputEnvelope.hash='changed';
+  if(alteration==='stop')a.processVerification.remainingOwned=1;
+ }return persist(fn);};
+ const result=await s.adoptRuntime(a.id,x);assert.equal(result.state,'unknown');assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations,undefined);assert.equal(queued.runModel.state.kind,'queued');
+});
+test('restart replays saved adoption receipt, while uncertain candidate never creates again',async t=>{
+ const {s,a,x,restart,calls}=await setup(t),receipt=await s.adoptRuntime(a.id,x),re=await restart();
+ assert.deepEqual(await re.adoptRuntime(a.id,x),receipt);assert.equal(calls.filter(c=>c[1]==='create').length,1);
+ await assert.rejects(re.adoptRuntime(a.id,{...x,handover:'changed'}),/再利用/);
+});

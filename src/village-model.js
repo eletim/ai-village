@@ -1,3 +1,4 @@
+import {iconActivity} from './icon-activity.js';
 import {agentStatus} from './agent-status.js';
 import {isProjectLeader} from './leader-marker.js';
 import {orderedAgents,isSuspended,orderedProjects} from './board-state.js';
@@ -10,7 +11,7 @@ export function villageModel(snapshot={},online=true){
   const place=a.location==='mayor'?places[0]:a.location==='workshop'?places.find(p=>p.workshop?.id===a.workshopId):null;
   const display=agentStatus(a,agentEntries({runs:snapshot.runs||[]},a),projects,online),status=display.state;
   const attention=snapshot.reviews?.[a.id]?.attention===true;
-  const r={leader:isProjectLeader(a,projects),id:a.id,name:a.name||'名前未登録',role:({secretary:'秘書',worker:'工房Agent',unknown:'役割不明'})[registeredRole(a)],placeId:place?.id||'unassigned',project:projects.find(p=>p.id===a.projectId)?.name||(a.projectId?'Project未確認':'Project未所属'),status,label:display.label,detail:display.detail,attention,source:a};
+  const r={iconActivity:iconActivity(a,status,snapshot.requests||[]),leader:isProjectLeader(a,projects),id:a.id,name:a.name||'名前未登録',role:({secretary:'秘書',worker:'工房Agent',unknown:'役割不明'})[registeredRole(a)],placeId:place?.id||'unassigned',project:projects.find(p=>p.id===a.projectId)?.name||(a.projectId?'Project未確認':'Project未所属'),status,label:display.label,detail:display.detail,attention,source:a};
   if(!place&&!places.some(p=>p.id==='unassigned'))places.push({id:'unassigned',name:'所属確認の広場',kind:'unknown',residents:[]});
   places.find(p=>p.id===r.placeId).residents.push(r);return r;
  });

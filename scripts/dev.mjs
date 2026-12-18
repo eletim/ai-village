@@ -1,3 +1,4 @@
+import {operationResponse} from '../server/operation-outcome.mjs';
 import {checkPageQuery} from '../server/self-check-page.mjs';
 import {ChangeStream} from '../server/change-stream.mjs';
 import {humanUI} from '../server/human-ui.mjs';
@@ -6,6 +7,7 @@ import {apiValue} from '../server/state-projection.mjs';
 import {workspaceSnapshot,historyPage,entryBody} from '../server/conversation-pages.mjs';
 import {mapSnapshot} from '../server/map-view.mjs';
 // Rollback switch for the lean views (docs/lean-fetch.md): VILLAGE_LEGACY_FETCH=1 restores the full payloads.
+const operationJSON=(res,status,name,value)=>{const body=operationResponse(name,value);return json(res,body?.ok===false?409:status,body);};
 const leanFetch=process.env.VILLAGE_LEGACY_FETCH!=='1';
 import {WorkspaceSync} from '../server/workspace-sync.mjs';
 import {syncResponse,contentResponse} from '../server/sync-response.mjs';
@@ -95,23 +97,23 @@ const handleRequest = async (req, res) => {
         const guide=pathname.match(/^\/api\/direct\/human\/projects\/([0-9a-f-]{36})\/guide$/);
         if(req.method==='PUT'&&guide)return json(res,200,await direct.putProjectGuide(guide[1],input));
         const runtimePreparation=pathname.match(/^\/api\/direct\/human\/agents\/([0-9a-f-]{36})\/prepare-runtime$/);
-        if(req.method==='POST'&&runtimePreparation)return json(res,200,await direct.prepareRuntime(runtimePreparation[1],input));
+        if(req.method==='POST'&&runtimePreparation)return operationJSON(res,200,'agents prepare-runtime',await direct.prepareRuntime(runtimePreparation[1],input));
         const presence=pathname.match(/^\/api\/direct\/human\/agents\/([0-9a-f-]{36})\/presence$/);
         if(req.method==='POST'&&presence)return json(res,200,direct.markPresence(presence[1],input||{}));
         const runtimeAdoption=pathname.match(/^\/api\/direct\/human\/agents\/([0-9a-f-]{36})\/adopt-runtime$/);
-        if(req.method==='POST'&&runtimeAdoption)return json(res,200,await direct.adoptRuntime(runtimeAdoption[1],input,{human:true}));
+        if(req.method==='POST'&&runtimeAdoption)return operationJSON(res,200,'agents adopt-runtime',await direct.adoptRuntime(runtimeAdoption[1],input,{human:true}));
         const humanAction=pathname.match(/^\/api\/direct\/human\/requests\/(retry|resume|cancel|complete|cancel-queued|supplement|plan|launch|assignPlan|discard|deadline)$/);
         if(req.method==='POST'&&humanAction){
           const action=humanAction[1],flow=direct.flow;
           return json(res,200,action==='deadline'?await flow.humanDeadline(input):['plan','launch','assignPlan','discard'].includes(action)?await flow.humanCompose(input,action):action==='cancel-queued'?await flow.cancelQueued(input):action==='retry'||action==='resume'?await flow.continue(input,action==='retry'):await flow[action](input));
         }
         const conversationAction=pathname.match(/^\/api\/direct\/conversations\/(get|read|input|job|followup|amend|withdraw|display|decide)$/);
-        if(req.method==='POST'&&conversationAction){const action=conversationAction[1];return json(res,200,action==='get'?await direct.conversations.read(input.conversationId,input.actorRunId):action==='read'?await direct.conversations.material(input.conversationId,input.actorRunId,input.selector):await direct.conversations[action](input));}
+        if(req.method==='POST'&&conversationAction){const action=conversationAction[1];return operationJSON(res,200,'conversations '+action,action==='get'?await direct.conversations.read(input.conversationId,input.actorRunId):action==='read'?await direct.conversations.material(input.conversationId,input.actorRunId,input.selector):await direct.conversations[action](input));}
         const requestAction=pathname.match(/^\/api\/direct\/requests\/(get|results|inputs|reconcileObservation|selfResume|delegate|continueChild|amend|respond|finish|plan|launch|assignPlan|discard|report|deadline)$/);
         if(req.method==='POST'&&requestAction){
           const action=requestAction[1],flow=direct.flow;
           const result=action==='cancel-queued'?await flow.cancelQueued(input):action==='get'?flow.get(input.humanRequestId):action==='inputs'?flow.inputs(input.humanRequestId,input.workId):action==='results'?flow.results(input.humanRequestId,input.workId):action==='retry'||action==='resume'?await flow.continue(input,action==='retry'):await flow[action](input);
-          return json(res,200,result);
+          return operationJSON(res,200,'requests '+action,result);
         }
         if(req.method==='POST'&&pathname==='/api/direct/human/self-check'){if(['pause','resume'].includes(input.action)){await direct.persist(async()=>{direct.data.selfCheckPaused=input.action==='pause';await direct.save();});direct.selfCheck.pause(input.action==='pause');}else if(input.action!=='check')return json(res,400,{error:'未知の操作です'});if(input.action!=='pause')await direct.selfCheck.comprehensive();return json(res,200,direct.selfCheck.snapshot());}
         if(req.method==='POST' && pathname==='/api/direct/notifications/test'){if(input.agentId)direct.agent(input.agentId);return json(res,200,await notifier.test(input.agentId));}
@@ -120,15 +122,15 @@ const handleRequest = async (req, res) => {
         const workshop=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})$/);
         if(req.method==='PUT' && workshop)return json(res,200,await direct.putWorkshop(input,workshop[1]));
         if(req.method==='POST' && pathname==='/api/direct/reorder')return json(res,200,await direct.reorder(input));
-        if(req.method==='POST' && pathname==='/api/direct/projects')return json(res,201,await direct.putProject({...input,workspaceMode:input.workspaceMode??'project'}));
-        if(deletion&&req.method==='POST'&&deletion[2]==='delete')return json(res,200,await direct.deleteProject(deletion[1],input));
+        if(req.method==='POST' && pathname==='/api/direct/projects')return operationJSON(res,201,'projects create',await direct.putProject({...input,workspaceMode:input.workspaceMode??'project'}));
+        if(deletion&&req.method==='POST'&&deletion[2]==='delete')return operationJSON(res,200,'projects delete',await direct.deleteProject(deletion[1],input));
         const project=pathname.match(/^\/api\/direct\/projects\/([0-9a-f-]{36})$/);
-        if(req.method==='PUT' && project)return json(res,200,await direct.putProject(input,project[1]));
+        if(req.method==='PUT' && project)return operationJSON(res,200,'name' in input?'projects rename':'projects update',await direct.putProject(input,project[1]));
         const metadata=pathname.match(/^\/api\/direct\/agents\/([0-9a-f-]{36})$/);
-        if(req.method==='PUT' && metadata)return json(res,200,await direct.updateAgent(metadata[1],input));
-        if(req.method==='POST' && pathname==='/api/direct/agents')return json(res,201,await direct.create(input));
+        if(req.method==='PUT' && metadata)return operationJSON(res,200,'name' in input?'agents rename':'agents update',await direct.updateAgent(metadata[1],input));
+        if(req.method==='POST' && pathname==='/api/direct/agents')return operationJSON(res,201,'agents create',await direct.create(input));
         const agent=pathname.match(/^\/api\/direct\/agents\/([0-9a-f-]{36})\/(runs|stop|view)$/);
-        if(req.method==='POST' && agent)return json(res,200,await (agent[2]==='runs'?direct.send(agent[1],input):agent[2]==='view'?direct.viewAgent(agent[1],input):direct.stop(agent[1])));
+        if(req.method==='POST' && agent)return operationJSON(res,200,agent[2]==='stop'?'agents stop':'agents '+agent[2],await (agent[2]==='runs'?direct.send(agent[1],input):agent[2]==='view'?direct.viewAgent(agent[1],input):direct.stop(agent[1])));
         return json(res,404,{error:'Not found'});
       }
       if(pathname==='/api/travel-registry'){
@@ -174,7 +176,7 @@ const handleRequest = async (req, res) => {
         if (!req.headers['content-type']?.startsWith('application/json')) return json(res,415,{error:'JSON required'});
         let body='';for await(const chunk of req){body+=chunk;if(body.length>24000)return json(res,413,{error:'Request too large'});}
         let parsed;try{parsed=JSON.parse(body);}catch{return json(res,400,{error:'Invalid JSON'});}
-        return json(res,200,await operations.execute(parsed.argv,'http'));
+        const result=await operations.execute(parsed.argv,'http');return json(res,result.ok===false?(result.status||409):200,result);
       }
       return json(res, 404, { error: 'Not found' });
     }

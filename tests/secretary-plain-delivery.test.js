@@ -53,7 +53,7 @@ async function later(f,text='どうなった？'){
 for(const action of ['accept','ask'])test('contract 3: undecided result, later status/full material, then '+action,async t=>{
  const {f,d,first,completeJob}=await setup(t,3),one=await completeJob(first),village=cli(f);
  await f.complete(one.delivery);
- assert.equal(one.delivery.notificationSuppressed.reason,'purpose-decision-progress');
+ assert.equal(one.delivery.notification.status,'sent');
  assert.equal(conversationDisplayMode(d.data,one.delivery),'progress');
  const human=await later(f),status=await village('status','--run',human.id);
  assert.equal(status.ok,true,status.error);

@@ -8,7 +8,7 @@ test('removed relay writers and donor exchange cannot mutate or dispatch',async 
  const f=await fixture(t),s=f.service,[a,b]=f.agents,before=JSON.stringify(s.data);
  for(const action of ['relay','relayApply','relayRecover','relaySucceed'])await assert.rejects(async()=>s.conversations[action]({}),e=>e.status===410);
  await assert.rejects(s.adoptRuntime(a.id,{operationId:randomUUID(),revision:0,replacementAgentId:b.id,replacementRevision:0,handover:'legacy'}),/廃止/);
- const ops=new VillageOperations({dir:f.options.dir},null,{direct:s});for(const action of ['relay','relayApply','relayRecover','relaySucceed'])await assert.rejects(async()=>ops.execute(['conversations',action,'{}']),/未対応/);
+ const ops=new VillageOperations({dir:f.options.dir},null,{direct:s});for(const action of ['relay','relayApply','relayRecover','relaySucceed']){const result=await ops.execute(['conversations',action,'{}']);assert.equal(result.ok,false);assert.equal(result.status,400);assert.match(result.error,/未対応/);}
  assert.equal(JSON.stringify(s.data),before);assert.equal(f.sent.length,0);
 });
 test('legacy contract metadata remains readable across restart but never grants a send',async t=>{

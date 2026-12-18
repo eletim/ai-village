@@ -22,8 +22,9 @@ try {
     console.log(JSON.stringify({ok:true,operation:'images upload',result:record,reference:'!['+record.name.replace(/[\[\]\r\n]/g,' ')+'](village-image:'+record.id+')'},null,2));
   }else{
   const response=await fetch(new URL('/api/village',process.env.VILLAGE_URL||'http://127.0.0.1:5173'),{method:'POST',redirect:'error',signal:check?AbortSignal.timeout(15000):undefined,headers:{...authorization,'Content-Type':'application/json'},body:JSON.stringify({argv:argv.length?argv:['help']})});
-  if(!response.ok)throw Error('村API接続エラー HTTP '+response.status+'。URL・認証設定を確認してください（自動再送しません）');
-  const result=await response.json();if(check)result.clientConnectionVersion=1;console.log(JSON.stringify(result,null,2));
+  let result;try{result=await response.json();}catch{}
+  if(!result||!response.ok&&!(result.ok===false&&typeof result.operation==='string'&&typeof result.error==='string'))throw Error('村API接続エラー HTTP '+response.status+'。URL・認証設定を確認してください（自動再送しません）');
+  if(check)result.clientConnectionVersion=1;console.log(JSON.stringify(result,null,2));
   if(!response.ok||!result.ok)process.exitCode=1;
   }
 } catch(error){console.error(error.name==='TimeoutError'||error.message==='fetch failed'?'村APIへの接続が失敗または時間切れです。VILLAGE_URLとネットワークを確認してください。送信した操作は受付不明のため自動再送しないでください。':error.message);process.exitCode=1;}

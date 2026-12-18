@@ -15,7 +15,8 @@ test('real conversation API/native terminal → projection → secretary complet
   const panel=page.locator('#agent-'+a.id),dot=page.locator('[data-place=all] [data-agent-dot="'+a.id+'"]');
   await expect(panel).toHaveAttribute('data-answer-complete',String(complete));await expect(dot).toHaveAttribute('data-answer-complete',String(complete));
   const value=await panel.evaluate(p=>{const h=p.querySelector('.panel-heading'),i=document.querySelector('[data-place=all] [data-agent-dot="'+p.id.slice(6)+'"]');return {panel:{...p.dataset},heading:getComputedStyle(h).backgroundColor,headingText:getComputedStyle(h).color,headerIcon:getComputedStyle(h.querySelector('.dot')).color,shadow:getComputedStyle(p).boxShadow,iconColor:i.classList.contains('status-icon')?getComputedStyle(i).color:getComputedStyle(i).backgroundColor,outline:getComputedStyle(i).outlineStyle};});
-  if(complete){expect(value.heading).toBe('rgb(36, 91, 58)');expect(value.headingText).toBe('rgb(216, 255, 228)');expect(value.shadow).toContain('rgb(34, 197, 94)');expect(value.iconColor).toBe('rgb(34, 197, 94)');expect(value.outline).toBe('solid');}else{expect(value.heading).not.toBe('rgb(36, 91, 58)');expect(value.shadow).not.toContain('rgb(34, 197, 94)');expect(value.outline).toBe('none');}
+  if(complete){expect(value.heading).toBe('rgb(36, 91, 58)');expect(value.headingText).toBe('rgb(216, 255, 228)');expect(value.shadow).toContain('rgb(34, 197, 94)');expect(value.outline).toBe('none');}else{expect(value.heading).not.toBe('rgb(36, 91, 58)');expect(value.shadow).not.toContain('rgb(34, 197, 94)');expect(value.outline).toBe('none');}
+  const activity=await dot.getAttribute('data-icon-activity');if(activity)expect(value.iconColor).toBe(activity==='idle'?'rgb(146, 146, 146)':'rgb(102, 158, 255)');else{expect(await dot.getAttribute('data-state')).not.toMatch(/^(idle|completed|reply_wait|busy|running)$/);expect(value.iconColor).not.toBe('rgb(102, 158, 255)');}
   const api=await snapshot(),agent=api.agents.find(x=>x.id===a.id),entry=api.conversations[a.id].entries.at(-1);
   expect(agent.answerComplete).toBe(complete);
   samples.push({label,...value,api:{agentState:agent.state,answerComplete:agent.answerComplete,review:api.reviews[a.id],runId:entry.id,state:entry.state,conversationAnswer:entry.conversationAnswer,displayMode:entry.displayMode}});
@@ -71,16 +72,17 @@ test('real conversation API/native terminal → projection → secretary complet
   const follow=await f.post('/conversations/followup',{conversationId:c.id,actorRunId:delivery.id,operationId:randomUUID(),purposeId:job.body.humanRequestId,instruction:'残作業を修正してください'});expect(follow.status).toBe(200);
   await f.complete(delivery,'修正作業を依頼しました（内部の途中報告）');await sample('internal progress only',false);
   const updated=(await f.post('/conversations/get',{conversationId:c.id})).body;
-  const nextJob=updated.jobs.find(j=>j.id!==job.body.humanRequestId);
+  expect(updated.jobs).toHaveLength(1);const nextJob=updated.jobs.find(j=>j.id===job.body.humanRequestId);
   const nextQ=(await f.post('/requests/get',{humanRequestId:nextJob.id})).body;
-  const revision=await f.submit(nextQ.runs[0]);await f.finish(revision,randomUUID());await f.complete(revision,'修正済み成果');
+  const revision=await f.submit(nextQ.runs.find(r=>r.id===follow.body.runId));await f.finish(revision,randomUUID());await f.complete(revision,'修正済み成果');
   c=await f.until(async()=>{const x=(await f.post('/conversations/get',{conversationId:c.id})).body;return x.deliveries.length>1&&x;});
   const event=c.deliveries.at(-1);delivery=await f.submit(c.runs.find(r=>r.id===event.runId));
   const decision=await f.post('/conversations/decide',{conversationId:c.id,actorRunId:delivery.id,operationId:randomUUID(),humanRequestId:nextJob.id,deliveryId:event.id,expectedPurposeVersion:1,decision:'accept',reason:'成果を確認'});expect(decision.status).toBe(200);
   await f.complete(delivery,'成果を確認して採用しました。');await sample('accepted leader result',true);
   const done=await snapshot();expect(done.reviews[a.id].attention).toBe(false);expect(done.agents.find(x=>x.id===leader.id).answerComplete).toBe(false);
-  // Next human input invalidates completion before native input acceptance.
-  const next=await send('次の相談');expect((await snapshot()).agents.find(x=>x.id===a.id).answerComplete).toBe(false);await sample('new send',false);
+  // A new input never acknowledges an unread notification. Only a matching read receipt does.
+  const next=await send('次の相談');await sample('new send preserves unread answer',true);
+  const unread=(await snapshot()).reviews[a.id];expect((await f.post('/agents/'+a.id+'/view',{revision:unread.revision})).status).toBe(200);await sample('explicit read while input queued',false);
   const current=await f.submit(next);
   const queued=await send('実行中に次の相談');expect(queued.state).toBe('queued');await sample('queued',false);
   const queuedAgain=await send('さらに次の相談');expect(queuedAgain.state).toBe('queued');await sample('multiple queued',false);

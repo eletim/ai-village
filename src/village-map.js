@@ -13,7 +13,7 @@ let snapshot={},online=false,hasSnapshot=false,model=villageModel({},false),sele
 function readHash(){try{const hash=decodeURIComponent(location.hash.slice(1));selection=hash.startsWith('resident-')?{resident:hash.slice(9),place:null}:hash.startsWith('place-')?{place:hash.slice(6),resident:null}:{place:null,resident:null};}catch{selection={place:null,resident:null};}}
 readHash();
 function stateLabel(r){return r.label+(r.attention?' · 要確認':'');}
-function residentButton(r){return `<button class="villager" data-resident="${esc(r.id)}" data-status="${esc(r.status)}" data-answer-complete="${r.source.answerComplete===true}" data-attention="${r.attention}" aria-pressed="${selection.resident===r.id}" title="${esc([r.name,r.role,r.project,stateLabel(r),r.detail].join(' · '))}"><span class="villager-portrait" aria-hidden="true"><i></i></span><span><b>${esc(r.name)}</b>${leaderMarker(r.leader)}<small>${compactStatus(stateLabel(r),!r.attention)}</small></span></button>`;}
+function residentButton(r){return `<button class="villager" data-resident="${esc(r.id)}" data-icon-activity="${r.iconActivity}" data-status="${esc(r.status)}" data-answer-complete="${r.source.answerComplete===true}" data-attention="${r.attention}" aria-pressed="${selection.resident===r.id}" title="${esc([r.name,r.role,r.project,stateLabel(r),r.detail].join(' · '))}"><span class="villager-portrait" aria-hidden="true"><i></i></span><span><b>${esc(r.name)}</b>${leaderMarker(r.leader)}<small>${compactStatus(stateLabel(r),!r.attention)}</small></span></button>`;}
 function totals(c){return `${c.total}人 · 作業中 ${c.busy} · 要確認 ${c.attention} · 不明/接続不可 ${c.unknown}`;}
 function replace(selector,html){const el=$(selector);if(el.innerHTML!==html)el.innerHTML=html;}
 function render(){

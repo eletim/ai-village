@@ -13,7 +13,7 @@ for(const width of [1440,390])test('notification-target revision drives green an
  const sample=async(label,green)=>{
   await expect(panel).toHaveAttribute('data-answer-complete',String(green));
   const result=await panel.evaluate(p=>({green:p.dataset.answerComplete,heading:getComputedStyle(p.querySelector('.panel-heading')).backgroundColor,outline:getComputedStyle(p).boxShadow}));
-  expect(result.heading==='rgb(36, 91, 58)').toBe(green);if(green){await expect(panel.locator('.header-status')).toHaveCSS('color','rgb(34, 197, 94)');await expect(page.locator('[data-place=all] [data-agent-dot="'+a.id+'"]')).toHaveCSS('color','rgb(34, 197, 94)');}samples.push({label,...result,review:(await snapshot()).reviews[a.id]});
+  expect(result.heading==='rgb(36, 91, 58)').toBe(green);const activity=await panel.locator('.header-status').getAttribute('data-icon-activity'),colour=activity==='idle'?'rgb(146, 146, 146)':'rgb(102, 158, 255)';await expect(panel.locator('.header-status')).toHaveCSS('color',colour);await expect(page.locator('[data-place=all] [data-agent-dot="'+a.id+'"]')).toHaveCSS('color',colour);samples.push({label,...result,review:(await snapshot()).reviews[a.id]});
  };
  try{
   await page.goto(f.base+'/agents');
