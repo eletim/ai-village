@@ -3,16 +3,24 @@ import {createHash} from 'node:crypto';
 import {addressedScope,inputContext,followupHuman} from './conversation-input-scope.mjs';
 import {continuationBasis} from './state/run.ts';
 import {correlate,executionBoundary} from './runtime-events.mjs';
+// The queued current attempt may already have replaced its predecessor in the graph.
+// Keep that predecessor's native terminal binding in the existing adoption receipt.
+export function closedExecutionRecords(data,agentId){
+ const current=new Set(data.requests.filter(q=>!q.integrity).flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===agentId).flatMap(w=>[w.currentRunId,w.reportRunId])));
+ const needed=new Set(current);
+ for(const r of data.runs)if(r.agentId===agentId&&current.has(r.id)&&r.runModel?.state.kind==='queued'&&r.runModel.retryOf)needed.add(r.runModel.retryOf);
+ return data.runs.filter(r=>r.agentId===agentId&&needed.has(r.id)&&r.runModel?.state.kind==='ended'&&['normal','failed','interrupted'].includes(r.runModel.state.outcome)&&r.runModel.state.reason==='native-terminal').map(r=>({runId:r.id,outcome:r.runModel.state.outcome,factsDigest:createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')}));
+}
 // Execution ownership is distinct from artifact processes. Never inspect or kill
 // background Web/training processes to decide whether this managed turn has ended.
 export function continuationBoundary(r,snapshot,status,agent){
  if(!snapshot||!status)return false;
- const basis=r&&continuationBasis(r.runModel),evidence=agent?currentExecution(agent,{snapshot,status}):executionBoundary(snapshot,status);
+ const basis=r&&continuationBasis(r.runModel,r.phase==='report'?'report':'work'),evidence=agent?currentExecution(agent,{snapshot,status}):executionBoundary(snapshot,status);
  if(!basis||!evidence?.ready)return false;
  if(basis==='before-dispatch')return snapshot.turns.length===0||evidence.terminal;
  const input=r.runModel.facts.findLast(f=>f.type==='input');
  const migration=agent?.runtimeMigrations?.at(-1),binding=migration?.closedExecutions?.find(e=>e.runId===r.id);
- if(migration?.agentId===agent?.id&&migration.newRuntime?.workspaceId===agent.workspaceId&&binding&&binding.factsDigest===createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')&&binding.outcome===r.runModel.state.outcome){
+ if(migration?.agentId===agent?.id&&migration.newRuntime?.workspaceId===agent.workspaceId&&JSON.stringify(migration.newRuntime.managedSlot)===JSON.stringify(agent.managedSlot)&&binding&&binding.factsDigest===createHash('sha256').update(JSON.stringify(r.runModel.facts)).digest('hex')&&binding.outcome===r.runModel.state.outcome){
   // The former managed runtime was proven closed before this same-Agent swap.
   // Artifact processes are not part of that proof. The replacement is observed now.
   if(snapshot.initialInputReady&&agent.initialInput)return snapshot.turns.length===0;
@@ -29,7 +37,7 @@ function continuationFacts(r,{run,agentId,snapshot,status,error,agent}={}){
  const basis=continuationBasis(model),input=model.facts.findLast(f=>f.type==='input'),terminal=model.facts.findLast(f=>f.type==='terminal');
  const ended=!!input&&s.kind==='ended'&&s.reason==='native-terminal'&&terminal?.sessionId===input.sessionId&&terminal?.turnId===input.turnId&&terminal?.outcome===s.outcome;
  const disconnected=agent&&(observedAgent(agent)?.observation?.connected===false||observedAgent(agent)?.observation?.process==='absent');
- const cause=error||r.error||null;
+ const cause=error||r.error||agent?.error||null;
  const observe=agent&&model.phase==='work'&&s.kind!=='queued'?{operation:'status',...(run?{command:['status','--run',run]}:{}),responsible:'work-requester',instruction:'依頼元がstatusで登録先の受付・終端を再確認してください。接続設定の修正が必要なら、権限のある環境担当へ依頼してください。受付不明の入力は再送しません。'}:{operation:agent?'agents instructions':'agents list',...(agent?{agentId:agent.id}:{}),responsible:'authorized-runtime-operator',instruction:agent?'権限のある環境担当がAgentプロフィールとagents instructionsで登録・起動契約を確認し、登録先への接続を診断してください。この表示は保存記録で、statusによる秘書自身の再観測は行いません。再送・停止はしていません。':'依頼元がagents listで担当の登録を確認してください。担当を確認できるまで送信しません。'};
  const known=basis==='before-dispatch'?'この入力は送信前に拒否されました':ended?'保存記録では、この入力の終端を確認済みです':input?'入力受付を確認済みです。実作業の着手・成果・目的達成の証拠とは別です':'入力受付は確認できていません';
  const unknown=basis==='before-dispatch'?[]:['外部操作の実施範囲は成果資料で照合が必要です'];
@@ -63,7 +71,7 @@ export function continuationScopeIntact(d,r){
   const parent=q?.requestGraph.nodes.find(n=>n.id===b.parentWorkId);
   return !!w&&w.parentId===parent?.id&&parent.currentRunId===actor?.id&&(actor?.runModel.state.kind==='running'||actor?.runModel.state.kind==='ended'&&actor.runModel.state.outcome==='normal')&&!actor.runModel.supersededBy&&!parent.invalidatedRuns.includes(actor.id)&&w.currentRunId===r.id&&w.assignee===r.agentId&&w.state.kind==='active'&&JSON.stringify((parent.inbox||[]).map(i=>i.id))===JSON.stringify(b.parentInputIds);
  }
- if(b?.human)return !!q&&!!w&&w.currentRunId===r.id&&w.assignee===r.agentId&&w.state.kind==='active'&&q.revision===b.revision;
+ if(b?.human)return !!q&&!!w&&(r.phase==='report'?q.commonRequests&&q.report&&w.reportRunId===r.id&&w.state.kind==='submitted':w.currentRunId===r.id&&w.state.kind==='active')&&w.assignee===r.agentId&&q.revision===b.revision;
  return !!b&&!!q&&!!w&&w.currentRunId===r.id&&w.assignee===r.agentId&&w.state.kind==='active'&&q.revision===b.revision&&!!actor&&!actor.runModel.supersededBy&&
   JSON.stringify(q.requestedBy?.authorization)===b.authorization&&
   !d.data.runs.some(x=>x.conversationId===b.conversationId&&x.conversationSource?.kind==='human'&&!x.queueCancelledAt&&x.conversationSequence>b.humanSequence);

@@ -95,7 +95,7 @@ test('individual deletion preserves project, other agents and history; CLI retry
  assert.deepEqual(f.d.discovery().agents.map(a=>a.agentId),['b']);assert.equal(f.d.snapshot().projects.length,1);
  assert.equal(f.d.snapshot().runs[0].output,'保持する履歴');
  const restored=new DirectAgents(f.opts);await restored.init({watch:false});
- assert.deepEqual(await restored.deleteAgent('a',{operationId:'delete-single-agent',revision:0}),first.result);
+ const restoredOps=new VillageOperations({dir:restored.dir},null,{direct:restored});assert.deepEqual((await restoredOps.execute(args)).result,first.result);
  assert.deepEqual(f.closed,['a']);
 });
 test('individual deletion rejects busy, stale revision and active requests before stopping',async t=>{

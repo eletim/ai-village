@@ -1,4 +1,4 @@
-import {test,expect} from './helpers/change-events.js';
+import {test,expect} from '@playwright/test';
 import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -40,10 +40,41 @@ for(const mode of ['PC','mobile','HTTPS'])test(`real human API and browser contr
   await expect.poll(()=>responses.length).toBe(1);expect(responses[0].status()).toBe(200);
   await page.locator(`[data-recovery-cancel="${requests[1].id}"]`).click();
   await expect.poll(()=>responses.length).toBe(2);expect(responses[1].status()).toBe(200);
+  const beforeRetry=await (await context.request.get(base+'/api/direct')).json();
   await page.locator(`[data-recovery-retry="${requests[2].id}"]`).click();
-  await expect.poll(()=>responses.length).toBe(3);expect(responses[2].status()).toBe(200);
+  await expect.poll(()=>responses.length).toBe(3);expect(responses[2].status()).toBe(409);expect((await responses[2].json()).error).toMatch(/旧形式|閲覧専用/);
+  const afterRetry=await (await context.request.get(base+'/api/direct')).json();expect(afterRetry.runs.map(r=>r.id)).toEqual(beforeRetry.runs.map(r=>r.id));expect(afterRetry.requests.find(q=>q.id===requests[2].id).requestGraph).toEqual(beforeRetry.requests.find(q=>q.id===requests[2].id).requestGraph);await expect(page.locator('#agent-profile-dialog .dialog-error')).toContainText('旧形式');
   await page.locator('#agent-profile-dialog [data-close]').click();
-  await page.locator(`[data-cancel-queued="${runs[3].id}"]`).click();
-  await expect.poll(()=>responses.length).toBe(4);expect(responses[3].status()).toBe(200);
+  // Imported graphless queued work is quarantined, not a sendable queue.
+  await expect(page.locator(`[data-cancel-queued="${runs[3].id}"]`)).toHaveCount(0);
+  expect(afterRetry.runs.find(r=>r.id===runs[3].id).runModel.state.kind).toBe('ended');
  }finally{if(child?.exitCode===null){const exited=once(child,'exit');child.kill();await exited;}try{await context?.close();}finally{if(proxy){proxy.closeAllConnections();await new Promise(r=>proxy.close(r));}await rm(dir,{recursive:true,force:true});}}
+});
+
+// Pair the imported-history refusal above with current work whose native boundary
+// is observable. Transport/native events are fixtures, not real-model success.
+test('current failed work retries through human UI once; queued cancellation never sends',async({page})=>{
+ const {completionHTTPFixture}=await import('../helpers/completion-http-fixture.mjs');
+ const f=await completionHTTPFixture(16585);
+ try{
+  const a=f.agents[1];
+  const created=await f.post('/agents/'+a.id+'/runs',{requestId:randomUUID(),instruction:'current retry boundary'});expect(created.status).toBe(200);
+  const r=await f.submit(created.body);
+  await f.native(a,[{type:'event_msg',payload:{type:'task_complete',turn_id:r.turnId,last_agent_message:null,error:{message:'Selected model is at capacity.',codex_error_info:'server_overloaded'}}}]);
+  await f.until(async()=>(await f.run(r.id)).state==='failed');
+  const before=(await f.lines(f.capture)).length;
+  await page.goto(f.base+'/agents');page.on('dialog',d=>d.accept());
+  await page.locator(`#agent-${a.id} [data-profile-agent]`).click();await page.locator('.profile-management summary').click();
+  const response=page.waitForResponse(x=>x.url().endsWith('/human/requests/retry'));
+  await page.locator(`[data-recovery-retry="${r.humanRequestId}"]`).click();expect((await response).status()).toBe(200);
+  await f.until(async()=>(await f.lines(f.capture)).length===before+1);
+  const snapshot=await f.get(),next=snapshot.runs.find(x=>x.runModel?.retryOf===r.id);expect(next).toBeTruthy();expect(snapshot.runs.find(x=>x.id===r.id).runModel.state.outcome).toBe('failed');
+  await f.submit(next);
+  const queued=(await f.post('/agents/'+a.id+'/runs',{requestId:randomUUID(),instruction:'cancel only this never-sent input'})).body;expect(queued.state).toBe('queued');
+  await page.locator('#agent-profile-dialog [data-close]').click();
+  const cancel=page.waitForResponse(x=>x.url().endsWith('/human/requests/cancel-queued'));
+  await page.locator(`[data-cancel-queued="${queued.id}"]`).click();expect((await cancel).status()).toBe(200);
+  expect((await f.lines(f.capture)).length).toBe(before+1);expect((await f.run(queued.id)).runModel.state.outcome).not.toBe('normal');
+  await f.restart();expect((await f.lines(f.capture)).length).toBe(before+1);
+ }finally{await f.close();}
 });

@@ -191,7 +191,8 @@ while True:
                             pending.extend((int(p), False) for p in children)
                             exe = (proc / 'exe').resolve().name
                             argv = (proc / 'cmdline').read_bytes().split(b'\0')[:2]
-                            agent = exe in ('codex', 'claude') or Path(os.fsdecode(argv[0])).name in ('codex', 'claude') or (exe == 'node' and any(b'/codex' in a or b'/claude' in a for a in argv))
+                            packaged_claude = str((proc / 'exe').resolve()).endswith('/@anthropic-ai/claude-code/bin/claude.exe')
+                            agent = packaged_claude or exe in ('codex', 'claude') or Path(os.fsdecode(argv[0])).name in ('codex', 'claude') or (exe == 'node' and any(b'/codex' in a or b'/claude' in a for a in argv))
                             agent_alive = agent_alive or agent
                             if (pane or agent) and pid not in processes:
                                 pfd = os.pidfd_open(pid)

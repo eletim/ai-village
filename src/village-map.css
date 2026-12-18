@@ -25,3 +25,9 @@ html[data-theme] .village-map-page .villager{background:color-mix(in srgb,var(--
 .villager[data-status]:is([data-status=delete_failed],[data-status=failed],[data-status=interrupted]){--status-color:#d26c52}
 .villager[data-status]:is([data-status=unknown],[data-status=send_unknown],[data-status=stop_unknown]){--status-color:var(--unknown)}
 .villager[data-status=login_required]{--status-color:var(--unknown)}
+
+/* Apply the same work distinction to the existing portrait, not its text. */
+.villager[data-icon-activity=running] .villager-portrait,.villager[data-icon-activity=ongoing] .villager-portrait{--status-color:#669eff}
+.villager[data-icon-activity=idle] .villager-portrait{--status-color:#929292}
+.villager[data-icon-activity=running] .villager-portrait{animation:portrait-working 2.4s ease-in-out infinite}
+@keyframes portrait-working{0%,100%{opacity:1}50%{opacity:.45}}

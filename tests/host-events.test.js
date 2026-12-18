@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,rm,copyFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once,EventEmitter} from 'node:events';
@@ -93,4 +93,15 @@ test('late data from disconnected child cannot change new observation generation
  host.start();children[0].stdout.write(JSON.stringify({seq:1,type:'ready',protocol:1})+'\n');children[0].emit('close');clearTimeout(host.retry);host.start();
  children[1].stdout.write(JSON.stringify({seq:1,type:'ready',protocol:1})+'\n');const generation=host.observationGeneration;
  children[0].stdout.write(JSON.stringify({seq:2,type:'observer-changed'})+'\n');assert.equal(host.observationGeneration,generation);assert.equal(host.ready,true);
+});
+
+test('packaged Claude executable is alive while unrelated claude.exe is not',async t=>{
+ const home=await mkdtemp(join(tmpdir(),'village-packaged-claude-'));t.after(()=>rm(home,{recursive:true,force:true}));
+ for(const suffix of ['@anthropic-ai/claude-code/bin/claude.exe','other/claude.exe']){
+  const executable=join(home,suffix);await mkdir(join(executable,'..'),{recursive:true});await copyFile('/bin/sleep',executable);
+  const agent=spawn(executable,['60']);t.after(()=>agent.kill());await once(agent,'spawn');
+  const bin=join(home,'bin');await mkdir(bin,{recursive:true});await writeFile(join(bin,'tmux'),'#!/bin/sh\necho '+agent.pid+'\n',{mode:0o700});
+  const host=new HostEvents({connectionType:'local'},{spawnProcess:(cmd,args,options)=>spawn(cmd,args,{...options,env:{...process.env,HOME:home,CODEX_HOME:join(home,'.codex'),PATH:bin+':'+process.env.PATH}})});t.after(()=>host.close());
+  const ready=once(host,'ready');host.start();await ready;assert.equal((await host.inspect({id:'a',sessionName:'test'})).agentAlive,suffix.startsWith('@anthropic-ai/'));host.close();agent.kill();
+ }
 });

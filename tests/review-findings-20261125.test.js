@@ -150,8 +150,8 @@ test('P5: current-format deliveries keep their ongoing check and recovery',async
  const c=d.conversations.record(human.conversationId),delivery=deliveryRun(d,c,receipt.humanRequestId,'result');
  assert.equal(conversationJob(d.data,d.flow.root(receipt.humanRequestId)).code,'evaluating');assert.equal(delivery.requiresPurposeDecision,true);
  await d.tick();await f.submit(delivery);const n=f.notifications.length;await f.complete(delivery);await d.progress();
- // A result is material to adopt: without a decision it stays progress and is not announced.
- assert.equal(conversationDisplayMode(d.data,delivery),'progress');assert.equal(delivery.notificationSuppressed.reason,'purpose-decision-progress');assert.equal(f.notifications.length,n);
+ // A normal reply is visible; the legacy result still needs an explicit decision and bounded review.
+ assert.equal(conversationDisplayMode(d.data,delivery),'progress');assert.equal(f.notifications.length,n+1);assert.equal(c.purposeDecisions?.length||0,0);
  assert.notEqual(conversationJob(d.data,d.flow.root(receipt.humanRequestId)).code,'legacy-unrecorded');
  assert.equal(c.deliveries.filter(e=>e.decisionRecovery).length,1);
 });

@@ -9,32 +9,7 @@ import {fixture} from './inbox-fixture.js';
 import {verifyAbsentProcessesScript} from '../server/processes.mjs';
 import {installInstructionsScript} from '../server/input-envelope.mjs';
 import {stoppedRuntimeEvidence} from '../src/stopped-runtime.js';
-async function setup(t,terminal){
- const f=await fixture(t),s=f.service,a=f.agents[0];
- a.cwd='/fixture';s.data.workshops.push({id:a.workshopId,...a.connection,baseUrl:'http://localhost:9999',workplaces:[a.cwd]});
- if(!terminal)a.inputEnvelope={mode:'legacy'};
- const queued=await s.send(a.id,{instruction:'Keep this work',requestId:randomUUID()});
- if(terminal){await f.submit(queued);if(terminal==='completed')await s.flow.finish({humanRequestId:queued.humanRequestId,workId:queued.workId,runId:queued.id,operationId:randomUUID(),inputs:s.flow.inputs(queued.humanRequestId,queued.workId).filter(i=>!i.handledBy&&i.attempts.includes(queued.id)).map(i=>i.id),results:[]});await f.complete(queued,terminal);}
- Object.assign(a,{terminatedAt:'2026-11-10T00:00:00Z',ownedProcesses:[{pid:2147483647,start:'1'}],processVerification:{remainingOwned:0,trackedProcesses:1}});
- a.nativeTurns=[{id:'archived',sessionId:'old-session',state:'interrupted',output:'Keep partial work'}];
- a.agentModel={...a.agentModel,intent:'stop',observation:{connected:true,process:'absent',activity:'unknown',canSteer:false}};
- const dir=mkdtempSync(join(tmpdir(),'same-agent-installer-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
- const promptDir=join(dir,'.purplemux/workspaces/ws-candidate');mkdirSync(promptDir,{recursive:true});writeFileSync(join(promptDir,'codex-prompt.md'),'# purplemux context\nDedicated shell\n');
- const calls=[];
- s.pmux=async(agent,...args)=>{
-  calls.push(args);
-  if(args[1]==='capabilities')return {initialCodexLaunch:{ownedInput:1,client:1}};
-  if(args[1]==='create')return {id:'ws-candidate',initialTab:{tabId:'shell-candidate'}};
-  if(args[1]==='list')return {tabs:agent.workspaceId==='ws-candidate'?[{workspaceId:'ws-candidate',tabId:'shell-candidate',sessionName:'candidate-shell'}]:[]};
-  throw Error('unexpected pmux');
- };
- s.execute=async(agent,args)=>{
-  if(args[2]===verifyAbsentProcessesScript)return execFileSync('python3',args.slice(1),{encoding:'utf8'});
-  if(args[2]===installInstructionsScript)return execFileSync('python3',['-c','from pathlib import Path\nPath.home=classmethod(lambda cls: Path('+JSON.stringify(dir)+'))\n'+args[2],...args.slice(3)],{encoding:'utf8'});
-  throw Error('unexpected execute');
- };
- return {...f,s,a,queued,calls,dir,x:{operationId:randomUUID(),revision:a.metadataRevision||0,handover:'Keep existing Web and completed work. Inspect effects before continuing.'}};
-}
+import {setup} from './helpers/stopped-generation.mjs';
 test('same Agent replacement uses real installer, archives old runtime and preserves work; retry creates nothing',async t=>{
  const {s,a,x,queued,calls,dir,restart}=await setup(t),history=JSON.stringify(s.data.requests),count=s.data.agents.length;
  const receipt=await s.adoptRuntime(a.id,x);
@@ -105,4 +80,43 @@ test('unknown Claude launch receipt stays pending without duplicate launch',asyn
  s.pmux=async(agent,...args)=>{const result=await pmux(agent,...args);if(args[0]==='tab'&&args[1]==='create')throw Error('response lost');return result;};
  const receipt=await s.adoptRuntime(a.id,x);assert.equal(receipt.state,'unknown');assert.equal(a.workspaceId,old);
  assert.deepEqual(await s.adoptRuntime(a.id,x),receipt);assert.equal(calls.filter(c=>c[0]==='tab'&&c[1]==='create').length,1);
+});
+
+test('prepared stopped Agent retains the exact queued run before dispatch checks',async t=>{
+ const {s,a,queued}=await setup(t);a.runtimeUpgrade={state:'prepared'};
+ const before=JSON.stringify(queued.runModel);await s.attemptRun(queued);
+ assert.equal(queued.runModel.state.kind,'queued');assert.equal(JSON.stringify(queued.runModel),before);
+ assert.equal(queued.dispatchAttemptedAt,undefined);assert.equal(queued.queuedReason,'startup-contract-migration-required');
+ a.runtimeUpgrade={state:'unknown',candidate:{id:a.id}};await s.attemptRun(queued);assert.equal(JSON.stringify(queued.runModel),before);
+});
+
+test('managed remote exchange repairs contract identity while preserving queued and unconfirmed records',async t=>{
+ const {s,a,x,queued}=await setup(t);const stale='another-agent';
+ a.connection.connectionType='ssh';a.connection.sshHost='remote';a.connection.baseUrl='http://localhost:9999';Object.assign(s.data.workshops.find(w=>w.id===a.workshopId),a.connection);a.villageConnection={url:'http://127.0.0.1:5173',cliPath:'/tmp/village.mjs',rulesAgentId:stale};
+ a.projectId='managed-project';a.runtimeUpgrade={state:'prepared'};
+ s.data.projects.push({id:a.projectId,name:'Managed',workspaceMode:'project',workspaceMigration:{}});
+ const old={...structuredClone(queued),id:'old-unconfirmed',runModel:{...structuredClone(queued.runModel),id:'old-unconfirmed',state:{kind:'ended',outcome:'unconfirmed',reason:'legacy-unknown'}}};s.data.runs.push(old);
+ const saved=JSON.stringify([queued,old]),graph=JSON.stringify(s.data.requests);let contract;
+ const pmux=s.pmux;s.pmux=async(agent,...args)=>{
+  if(args[0]!=='project-workspace')return pmux(agent,...args);
+  const action=args[1];if(action==='identity')return {version:1,endpointId:'endpoint',providers:['codex']};
+  if(action==='create')return {state:'ready',workspaceId:'ws-candidate'};
+  if(action==='prepare'){contract=JSON.parse(args[2]).contract;return {...JSON.parse(args[2]),id:JSON.parse(args[2]).slotId,state:'ready',shell:{tabId:'shell-candidate',sessionName:'candidate-shell'}};}
+  throw Error('unexpected managed operation '+action);
+ };
+ const receipt=await s.adoptRuntime(a.id,{...x,preserveEndedHistory:true});
+ assert.equal(a.runtimeUpgrade.state,'adopted');assert.equal(a.villageConnection.rulesAgentId,a.id);
+ assert.equal(receipt.oldRuntime.villageConnection.rulesAgentId,stale);assert.equal(receipt.newRuntime.villageConnection.rulesAgentId,a.id);
+ assert.ok(contract.includes(a.id));assert.ok(!contract.includes(stale));
+ assert.equal(JSON.stringify([queued,old]),saved);assert.equal(JSON.stringify(s.data.requests),graph);
+ assert.equal(receipt.endedProjectHistory.find(r=>r.id===queued.id).kind,'queued');
+});
+test('prepared continuation queue preserves the previous terminal proof across adoption',async t=>{
+ const {s,a,x,queued:previous}=await setup(t,'completed'),q=s.flow.root(previous.humanRequestId);
+ const next=await s.flow.continueLocked({humanRequestId:q.id,workId:previous.workId,revision:q.revision,operationId:randomUUID(),instruction:'new remaining work'},false,{purposeContinuation:{human:true,previousRunId:previous.id,revision:q.revision+1}},'human');
+ a.runtimeUpgrade={state:'prepared'};const saved=JSON.stringify(next.runModel),receipt=await s.adoptRuntime(a.id,x);
+ assert(receipt.closedExecutions.some(e=>e.runId===previous.id));assert.equal(JSON.stringify(next.runModel),saved);
+ const {continuationBoundary}=await import('../server/purpose-continuation.mjs');const snapshot=await s.observe(a);
+ assert.equal(continuationBoundary(previous,snapshot,a.runtime,a),true);
+ previous.runModel.facts[0].at++;assert.equal(continuationBoundary(previous,snapshot,a.runtime,a),false);
 });

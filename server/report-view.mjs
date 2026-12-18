@@ -1,3 +1,4 @@
+import {ongoingWork} from './icon-activity.mjs';
 import {agentReplyWait} from './reply-wait.mjs';
 import {publicAgentState} from './agent-presentation.mjs';
 import {notificationEntries} from './notification-review.mjs';
@@ -18,6 +19,7 @@ export function humanProjection(data){
  for(const a of view.agents){
   Object.assign(a,publicAgentState(data.agents.find(source=>source.id===a.id)));
   a.replyWait=agentReplyWait(data,a);
+  a.ongoingWork=ongoingWork(data,a);
   if(a.location==='mayor'&&a.projectId)a.conversationWork=conversationSummary(data,a);
   const owned=protectedRuns.filter(r=>r.agentId===a.id);
   const hidden=owned.filter(r=>r.phase==='report'||protectedRequests.get(r.humanRequestId).status==='completed');

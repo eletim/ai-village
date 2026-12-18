@@ -50,6 +50,6 @@ test('healthy receipt wait is quiet from its first projection; unknown and disco
  const r=ended('conversation');r.runModel.state={kind:'sent',sessionId:'s',sentAt:1};r.runModel.facts=[];
  assert.match(recoveryExplanationHTML(conversationTurn(r).explanation),/次の対応/);
  const a={id:'a'};assert.equal(recoveryExplanationHTML(conversationTurn(r,a).explanation),'');
- for(const agent of [{id:'a',error:'unreachable'},{id:'a',runtime:{alive:false}}])assert.match(recoveryExplanationHTML(conversationTurn(r,agent).explanation),/次の対応/);
+ for(const agent of [{id:'a',error:'unreachable'},{id:'a',agentModel:{observation:{connected:true,process:'absent'}}}])assert.match(recoveryExplanationHTML(conversationTurn(r,agent).explanation),/次の対応/);
  r.runModel.state={kind:'ended',outcome:'unconfirmed',reason:'timeout'};assert.match(recoveryExplanationHTML(conversationTurn(r,a).explanation),/次の対応/);
 });
