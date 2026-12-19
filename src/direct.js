@@ -516,6 +516,10 @@ const sidebarOrder=bindSidebarOrder($('#places'),{activate:handle=>{const b=hand
 $('#places').onclick=e=>{const add=e.target.closest('[data-add]'),place=e.target.closest('[data-place]');if(add)openManagement(add.dataset.add);else if(place){choosePlace(place.dataset.place,place.dataset.place==='all'?undefined:Number(place.dataset.page));void refresh(true);}};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&zoomId&&!document.querySelector('dialog[open]')){toggleZoom(zoomId);void refresh(true);}});
 let launcherProjectId=null,placeActionTarget=null;
+let workplaceSelection='',workplaceGeneration=0;
+function invalidateWorkplaceProof(){workplaceGeneration++;$('#cwd-status').textContent='';}
+function syncWorkplaceSelection(){const f=$('#agent-form'),w=state?.workshops.find(w=>w.id===f.elements.workshopId.value);const key=JSON.stringify([f.elements.location.value,f.elements.cwd.value,w||null]);if(key!==workplaceSelection){workplaceSelection=key;invalidateWorkplaceProof();}return key;}
+$('#agent-dialog').addEventListener('close',invalidateWorkplaceProof);
 let hiddenWorkshops=new Set();try{hiddenWorkshops=new Set(JSON.parse(localStorage.getItem('village-hidden-workshops')||'[]'));}catch{}
 function workshopChoices(selected=$('#agent-form [name=workshopId]').value){return state.workshops.filter(w=>!hiddenWorkshops.has(w.id)||w.id===selected).map(w=>({...w,name:w.name+' · '+(w.connectionType==='local'?'ローカル':w.sshHost)+(hiddenWorkshops.has(w.id)?'（非表示指定）':'')}));}
 function defaultAgentName(){const f=$('#agent-form'),p=state.projects.find(p=>p.id===f.elements.projectId.value);return f.elements.location.value==='mayor'?'秘書'+(p?'（'+p.name+'）':''):'Agent';}
@@ -528,7 +532,7 @@ $('#place-hidden').onchange=e=>{if(e.target.checked)hiddenWorkshops.add(placeAct
 $('#create-project').onclick=()=>openProjects();
 
 function openLauncher(place=selectedPlace,projectId=null){
- launcherProjectId=projectId;$('#cwd-status').textContent='';
+ launcherProjectId=projectId;invalidateWorkplaceProof();
  const f=$('#agent-form'),w=place==='mayor'?state.workshops.find(w=>w.connectionType==='local'):state.workshops.find(w=>w.id===place)||state.workshops[0];
  if(!w){if(place==='mayor')openSecretarySetup();else $('#settings-dialog').showModal();return;}
  f.elements.location.value=place==='mayor'?'mayor':'workshop';options(f.elements.workshopId,workshopChoices(w.id));f.elements.workshopId.value=w.id;places();
@@ -607,7 +611,7 @@ async function api(path,body,method='POST',signal){
  const value=await response.json();if(!response.ok)throw Object.assign(Error(value.error||'操作に失敗しました'),{status:response.status,result:value});return value;
 }
 async function action(form,fn){const buttons=[...form.querySelectorAll('button')],card=form.closest('.agent-panel');if(card)card.dataset.pending='true';if(form.matches('[data-send]')){form.dataset.sending='true';const send=form.querySelector('[type=submit]');send.innerHTML=actionSVG('send');send.setAttribute('aria-busy','true');send.setAttribute('aria-label','送信中…');send.title='送信中…';}buttons.forEach(b=>b.disabled=true);$('#error').textContent='';$('#operation-status').textContent='';document.querySelectorAll('.dialog-error').forEach(el=>el.textContent='');try{await fn();await refresh(true);}catch(e){const target=document.querySelector('dialog[open] .dialog-error')||$('#error');target.textContent=e.message;}finally{delete form.dataset.sending;if(card)card.dataset.pending='false';buttons.forEach(b=>b.disabled=false);if(state)renderBoard();}}
-function places(){const w=state?.workshops.find(w=>w.id===$('#agent-form [name=workshopId]').value);options($('#agent-form [name=cwd]'),(w?.workplaces||[]).map(p=>({id:p,name:p})));$('#cwd-help').textContent=w?(w.connectionType==='local'?'このPC':w.sshHost)+' の登録済みパスです。実在・利用可能性は起動時に確認します。新しい場所は工房設定で登録してください。':'工房を選んでください。';}
+function places(){const w=state?.workshops.find(w=>w.id===$('#agent-form [name=workshopId]').value);options($('#agent-form [name=cwd]'),(w?.workplaces||[]).map(p=>({id:p,name:p})));$('#cwd-help').textContent=w?(w.connectionType==='local'?'このPC':w.sshHost)+' の登録済みパスです。実在・利用可能性は起動時に確認します。新しい場所は工房設定で登録してください。':'工房を選んでください。';syncWorkplaceSelection();}
 function recoveryListHTML(recovery){
  if(!recovery.length)return '';
  return '<section class="agent-recovery" aria-label="確認が必要な依頼"><h3>確認が必要な依頼</h3>'+recovery.map(q=>`<article><strong>${esc(q.agentName)} · ${esc((q.instruction||'依頼').slice(0,100))}</strong><p>要確認: ${esc(q.reason)}</p>${q.quarantined?'<p>自動処理を停止しています。保存記録の参照を修復して再起動してください。</p>':`${q.canRetry?`<button data-recovery-retry="${esc(q.id)}">再試行</button>`:'<button disabled>再試行</button><p>実行中、または再試行先がありません。</p>'}<button data-recovery-complete="${esc(q.id)}">完了扱い</button><button data-recovery-cancel="${esc(q.id)}">取り下げ</button>`}</article>`).join('')+'</section>';
@@ -677,9 +681,10 @@ async function refresh(force=false){
  if(epoch===syncEpoch&&result&&focusKey()!==requestedFocus)void refresh(true);
  return result;
 }
-$('#agent-form [name=workshopId]').onchange=()=>{$('#cwd-status').textContent='';places();};
-$('#check-workplaces').onclick=()=>action($('#agent-form'),async()=>{const id=$('#agent-form [name=workshopId]').value;const result=await api('/workshops/'+id+'/workplaces',null,'GET');if($('#agent-form [name=workshopId]').value!==id)return;$('#cwd-status').textContent=result.paths.map(p=>p.path+'：'+(p.directory?(p.accessible?'実在・読取/移動可':'実在・アクセス不可'):'ディレクトリ不在')).join(' / ')+'（'+new Date(result.checkedAt).toLocaleTimeString()+'確認）';});
-$('#agent-form [name=location]').onchange=()=>{if($('#agent-form [name=location]').value==='mayor'){const w=state.workshops.find(w=>w.connectionType==='local');if(w)$('#agent-form [name=workshopId]').value=w.id;places();}updateAgentDefault();};
+$('#agent-form [name=workshopId]').onchange=places;
+$('#agent-form [name=cwd]').onchange=syncWorkplaceSelection;
+$('#check-workplaces').onclick=()=>action($('#agent-form'),async()=>{const key=syncWorkplaceSelection(),generation=workplaceGeneration,id=$('#agent-form [name=workshopId]').value;const result=await api('/workshops/'+id+'/workplaces',null,'GET');if(syncWorkplaceSelection()!==key||generation!==workplaceGeneration||!$('#agent-dialog').open)return;$('#cwd-status').textContent=result.paths.map(p=>p.path+'：'+(p.directory?(p.accessible?'実在・読取/移動可':'実在・アクセス不可'):'ディレクトリ不在')).join(' / ')+'（'+new Date(result.checkedAt).toLocaleTimeString()+'確認）';});
+$('#agent-form [name=location]').onchange=()=>{if($('#agent-form [name=location]').value==='mayor'){const w=state.workshops.find(w=>w.connectionType==='local');if(w){options($('#agent-form [name=workshopId]'),workshopChoices(w.id));$('#agent-form [name=workshopId]').value=w.id;}}places();updateAgentDefault();};
 $('#agent-form [name=projectId]').onchange=updateAgentDefault;
 const patternEditor=workshopPatternEditor($('#workshop-form'));
 function connectionFields(){const local=$('#workshop-form [name=connectionType]').value==='local';$('#ssh-host-field').hidden=local;$('#workshop-form [name=sshHost]').required=!local;}
