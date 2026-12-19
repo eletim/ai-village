@@ -354,7 +354,7 @@ function renderPlaces(){
  renderSuspended();
  const all=live().filter(a=>!isSuspended(state.projects||[],a)),places=sidebarMode==='projects'?orderedProjects((state.projects||[]).filter(p=>p.suspended!==true)).map(p=>({id:'project:'+p.id})):[{id:'mayor'},...state.workshops];
  for(const button of document.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String(button.dataset.mode===sidebarMode));
- $('#places').setAttribute('aria-label',sidebarMode==='projects'?'プロジェクト':'場所');$('#create-project').hidden=sidebarMode!=='projects';
+ $('#places').setAttribute('aria-label',sidebarMode==='projects'?'プロジェクト':'場所');$('#create-project').hidden=sidebarMode!=='projects';$('#create-project').disabled=false;
  if(sidebarMode==='places'&&all.some(a=>placeId(a)==='unassigned'))places.push({id:'unassigned'});
  const allPage=selectedPlace==='all'?selectedPage:pageMemory.get(pageKey('all'))||0;
  const entries=[{id:'all',page:0,agents:all.slice(allPage*PAGE_SIZE,(allPage+1)*PAGE_SIZE)}];

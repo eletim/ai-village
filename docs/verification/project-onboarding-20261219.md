@@ -71,3 +71,11 @@ Project fdbc2ae2-0d35-4465-bc1e-adf4d17fc0c4 / ws-XkFbOr、秘書6eeccdce-e2f3-4
 追加5種: 遠隔確認→秘書local、hidden local→遠隔メニュー→秘書、登録パス更新、選択を離れて戻った後の遅延応答、接続先設定更新中の遅延応答。全5種が変更前に期待値不一致で失敗し、変更後成功。review-before.log / review-fixed-browser.log。関連browserは28件と別実行12件で40種類成功、check/typecheck/build成功。今回の製品差分はsrc/direct.jsのみ、前候補の全Node1176成功/既存skip1は秘書側でも独立確認済み（今回全Nodeは再実行せず）。
 
 API fixtureなしの隔離17473の実画面でも遠隔確認→秘書local、非表示local維持・選択可能、確認結果クリアを確認。review-real-ui.json/log、review-fixed-real-ui.png。API書込み0、Agent起動/停止/削除なし、新業務入力なし。遅延/設定更新は決定的fixtureでの証拠と区別する。本村未反映。項目11は反映後往復まで未達。
+
+## 本村反映後の追加検出：初期取得前の＋Project
+
+PR231をbackup後に開発統合b05822cへ反映。health一致、170Agentの契約/session/所属等一致、反映直前に終了済の3420runModel不変。main906af22を維持。通知設定不変（latestイベントのみ変化）。証拠 /tmp/village-pr231-deploy-20261219/。
+
+実画面確認で、最初のworkspace取得が終わる前でも新しい＋Projectが押せてstate.projects参照例外になる不具合を検出。書込みは0。既存fixtureは高速応答でこれを検出できなかった。初期取得を遅延させた回帰試験で変更前失敗→変更後成功を確認。HTMLで初期disabledとし、既存stateを描画するrenderPlacesだけで有効にする。新しいロード状態やAPIは追加しない。
+
+追加差分はagents.html/src/direct.jsの初期ボタン有効化と回帰試験。onboarding/deletion13件成功、check/typecheck/build成功。loading-before.log/loading-fixed.log等。本村はb05822cを維持し、この追加修正は別PRで再レビュー後に反映する。データ取得完了後の本村＋Project/場所操作は別の読取画面検証で成功（browser-loaded.json、production-create-project.png、production-place-actions.png）。この成功で初期取得の不具合を相殺しない。双方往復（項目11）は未達。反映後通常報告に対する秘書の受信確認・新followupを待つ。
