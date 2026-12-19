@@ -12,13 +12,13 @@
 
 ## 試験資源の発生源
 
-HTTP fixtureは `tests/browser/workshop-pattern.spec.js` のHTTP模様保存試験の名前・URL・cwd・模様と一致。旧playwright設定（e297f24以前）はport5173既存サーバ再利用が既定で、そこから残存した可能性が高い。ただし実行記録と登録IDの直接対応は未確定。現在port9999はlistenなし、Agent/Project参照0。用途・影響は秘書へ正式報告済み、人間説明確認前は削除しない。
+HTTP fixtureは `tests/browser/workshop-pattern.spec.js` のHTTP模様保存試験の名前・URL・cwd・模様と一致。旧playwright設定（e297f24以前）はport5173既存サーバ再利用が既定で、そこから残存した可能性が高い。ただし実行記録と登録IDの直接対応は未確定。現在port9999はlistenなし、Agent/Project参照0。用途・影響を秘書から人間へ説明後、人間が登録のみの削除を明示許可した。最新参照もAgent/Projectとも0（http-permission-refs.json）。由来の直接対応は引き続き未確定で、外部Workspace・ファイルは削除しない。
 
 現在のbrowser起動は専用/tmp state・専用port・通知OFFで既存サーバ再利用なし。さらに負例検証で/tmp内のcheckout自身をstateにできる抜けを発見し、checkout本体/親をstateとする指定を拒否。production port/persistent state/通知ONを拒否する回帰を追加。HTTP模様試験も作成したIDだけをfinallyで正式登録削除し、不在確認する。保護による削除拒否を無視しない。本番に試験工房を登録する手順は再利用しない。
 
 ## 削除計画（実削除未実施）
 
-棚卸し全18件。14件は登録限定削除候補、1件は停止証拠不足で保全、HTTP fixture1件は説明待ち、E-frontier/E-ryzen2件は必ず保全。`/tmp/village-workplace-revision-20261219/deletion-plan.json` にID/updatedAt/全履歴参照/阻害Agent IDを固定保存。レビュー後でも操作直前に再照合する。
+棚卸し全18件。HTTP fixtureを含む15件は登録限定削除候補、1件は停止証拠不足で保全、E-frontier/E-ryzen2件は必ず保全。`/tmp/village-workplace-revision-20261219/deletion-plan.json` に当初のID/updatedAt/全履歴参照/阻害Agent IDを保存。追加許可は同ディレクトリdeletion-plan-http-authorized.jsonに別記録し、当初計画は保持。レビュー後でも操作直前に再照合する。
 
 停止証拠不足: 2f8f998f-07b3-49ba-8be3-3a4430c635cb。削除済Agent 3件にterminatedAt/不在observationがなく、保護を弱めて消さない。他14件は現役/Project参照なし、削除済み・停止確認済みAgentのconnection履歴を保持する。全試験専用を削除できたとは報告しない。登録削除をAgent/Project/Workspace停止削除へ拡張しない。
 
@@ -26,7 +26,7 @@ HTTP fixtureは `tests/browser/workshop-pattern.spec.js` のHTTP模様保存試�
 
 証拠root `/tmp/village-workplace-revision-20261219/`。
 - `before-tests.log`:変更前の起動前拒否不足・登録削除経路不足を再現。
-- `node-verified.log`:1183件、1182成功/失敗0/既存skip1。追加の旧Project移行参照保護は`deletion-final.log`。
+- `node-review.log`:旧Project移行参照保護を含め1183件、1182成功/失敗0/既存skip1。
 - `browser-verified.log`:32成功。登録cwdのみ、設定更新、旧非表示無効、従来のProject/削除/受付・権限回帰、HTTP fixture登録後片付け。
 - check/typecheck/build成功。以前のテストmockは新しいread-only probeに明示応答を追加し、既存の不明/重複/部分成功の検証を維持。
 - 実ブラウザ17673（通知OFF/専用state/API mockなし）：不在/権限不足で400・登録0、正常パスで201・登録1。`ui-continuation-calls.json`、`absent.png`、`permission.png`、`valid-created.png`。旧確認ボタン/非表示UIなし。新業務入力なし。
@@ -38,13 +38,13 @@ HTTP fixtureは `tests/browser/workshop-pattern.spec.js` のHTTP模様保存試�
 
 最新remote main906af22228b17d76dfa003a89074eee963b4185c。開発統合/本村2fa7352fa90b2b538943abdcee24b2b56ed1c5be。PR231/232はmain未反映、今回差分もmain未反映。mainを変更しない。
 
-秘書レビュー後、最新DBオンラインbackup・コード退避・対象work/run/配送/契約/session/未知履歴snapshot→開発統合→既存service反映→本村画面・保全照合。承認された固定ID候補だけ、最新参照とupdatedAtで登録削除。HTTP fixture説明待ち・停止不明工房・他登録は保持。削除結果と不在/履歴不変を保存。反映後に同仕事通常報告→秘書確認followup→双方native受付・応答・正式配送を再照合し、それ以前に全体完了/finishにしない。経路停止時の段階/理由は同root DEPLOY-STATUS.txtへ保存し秘書が人間へ報告。コード復旧は直前版へ、進行したDBを古いsnapshotで上書きしない。
+秘書レビュー後、最新DBオンラインbackup・コード退避・対象work/run/配送/契約/session/未知履歴snapshot→開発統合→既存service反映→本村画面・保全照合。承認された固定ID候補だけ、最新参照とupdatedAtで登録削除。停止不明工房・対象外登録は保持。HTTP fixtureも操作直前の最新参照/競合照合と保全を行い、登録だけ削除する。削除結果と不在/履歴不変を保存。反映後に同仕事通常報告→秘書確認followup→双方native受付・応答・正式配送を再照合し、それ以前に全体完了/finishにしない。経路停止時の段階/理由は同root DEPLOY-STATUS.txtへ保存し秘書が人間へ報告。コード復旧は直前版へ、進行したDBを古いsnapshotで上書きしない。
 
 |登録ID|名前|予定|
 |---|---|---|
 |44781d08-38ef-41f8-9140-1dc10aa11fba|E-frontier|protected|
 |f47f344c-2e65-487f-a0ef-a9d531e95286|E-ryzen|protected|
-|f2eef5bb-c429-44ba-9bf7-581ee34c87cb|HTTP fixture|human-explanation-pending|
+|f2eef5bb-c429-44ba-9bf7-581ee34c87cb|HTTP fixture|delete-registration-after-review|
 |a197632b-2b51-4f38-8fd7-87e2af948cc7|試験専用工房 E2E 20261204|delete-registration-after-review|
 |eec38d14-8fea-49d4-855c-e09479cacbd6|試験専用工房 telemetry E2E 20261204|delete-registration-after-review|
 |467df5ab-715c-4e7f-aade-1267304a2413|試験専用工房 telemetry repeat 20261204|delete-registration-after-review|
