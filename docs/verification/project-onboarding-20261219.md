@@ -50,3 +50,13 @@ Project fdbc2ae2-0d35-4465-bc1e-adf4d17fc0c4 / ws-XkFbOr、秘書6eeccdce-e2f3-4
 作業ブランチを別worktreeへcheckoutしnpm依存を準備、npm run check/typecheck/build、node --test tests/*.test.js、関連browser specを実行する。実機再現は通知OFFの新しい専用state/port/Projectと新規入力で行う。保存したui-*.mjsには一回性ガードがあり、既存入力の再利用・再送は禁止。
 
 秘書レビュー後だけ、最新競合/health/session/履歴を再照合→現行DBオンラインbackup・稼働dist/版保存→開発統合PR取り込み→既存の本村起動経路で反映→health/実画面/契約照合。追加人間指示に従い、リーダーと秘書の入力受付から応答まで同じ仕事で継続を確認する。反映失敗時は旧稼働コードへ戻すが、進行したDBを古いsnapshotで上書きしない。自己応答確認は秘書の正式followupで行い、既存業務を再送しない。レビュー・反映・反映後受入は現在未実施、finishしない。
+
+## 追加必須11：反映後のリーダー・秘書の実往復（未実施）
+
+正式statusで受領した追加条件を同じ仕事の受入項目11として追跡する。
+対象work:0096d15b-3ccf-4d43-8d6c-49af1cc3fa06、現在run:53f5a464-4b06-4088-9222-19b83035392e。
+リーダー9e758210-ec64-4886-b3cd-89d6c67d36d2、秘書9832bf8b-1bdb-4d84-a8ab-576e3fe67485、会話71c75d52-bbef-41bb-a77e-07bc1b746387。
+
+反映直前にstatus、/api/direct、health、双方のsession/現run/待機配送を新しい時刻付きファイルへ保存する。反映後にリーダーが同仕事の通常報告を返し、秘書がそのnative入力/実応答/正式配送を確認する。その後、秘書から同仕事へ新しい確認followupを一度だけ送り、リーダーが実応答し、双方のnative input/terminalと配送の一回性を照合する。自己run実行中やHTTP保存だけでは成功としない。双方の確認が済むまでfinish/全体完了にしない。
+
+正式報告が止まった場合、/tmp/village-ui-improvements-20261219/DEPLOY-STATUS.txt に確認時刻・版・停止箇所・最後のrun状態・エラー/不明・残件を保存し、秘書はこの共有ファイルとserviceログ、health、statusを読取確認する。秘書が人間へ失敗を報告できるよう反映開始時点の手順にも同パスを指定する。旧入力を再送せず、現状backup後に稼働コードだけを旧版に戻し、配送記録の状態を照合する。双方の正式経路が使えなければ、進行中のまま放置せずこの証拠を元に秘書が人間へ報告する。既存Agent停止・削除、DB過去版上書き、別仕事への成功付替えは行わない。
