@@ -97,7 +97,7 @@ export class RequestFlow {
   if(inputs.some(i=>i.textSourceUnavailable))throw Error('入力全文を取得できません');
   const children=q.requestGraph.nodes.filter(n=>n.parentId===w.id).map(n=>({work:n.id,agent:n.assignee,state:n.state}));
   const workers=this.d.data.agents.filter(x=>x.projectId===a.projectId&&x.location==='workshop'&&x.id!==a.id&&!x.deletedAt).map(x=>({id:x.id,name:x.name}));
-  return ['リーダーとして成果を独立確認し、必要なら同じ子へ追加指示してください。採用申告/入力ID列挙/respondは不要。待つ時は普通に返答。担当範囲の作業・待機がなくなった時だけ village finish --run '+r.id+' で提出し普通に返答。正常終了や提出を目的達成と断定しない。',
+  return ['リーダーとして成果を独立確認し、必要なら同じ子へ追加指示してください。採用申告/入力ID列挙/respondは不要。待つ時は普通に返答。担当範囲の作業・待機がなくなった時だけ village finish --run '+r.id+' で提出し普通に返答。finishは村内の提出記録であり、読取限定の仕事でも担当範囲終了時に使います。外部業務操作の追加許可ではありません。正常終了や提出を目的達成と断定しない。',
    '操作: village order --run '+r.id+' --assignee AGENT "依頼" / village followup --run '+r.id+' [子work] "追加指示" / village ask --run '+r.id+' "質問" / village status --run '+r.id,
    guide?.available?'Project方針（追加許可ではありません）:\n'+guide.content:'',
    '元依頼:\n'+(w.metadata.instruction||q.instruction),'担当候補と既存の子（新しい許可ではありません）:\n'+JSON.stringify({workers,children}),

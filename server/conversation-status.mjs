@@ -12,6 +12,7 @@ export function runtimeGate(a){
  const controls=a.agentModel?agentControls(a):a;
  if(controls.authenticationRequired)return status('login-required','ログイン待ち','native-authentication-failed','現役PurpleMuxタブで /login を完了してください。');
  if(['terminated','stopping'].includes(controls.state))return status('stopped','担当は停止しています','','担当の再起動が必要です。');
+ if(controls.startupProgress)return status('unknown','起動中・初回入力の受付照合中','','再送せずお待ちください。');
  if(controls.connectionState==='unknown'||controls.state==='unknown')return status('unknown','接続・稼働状態を確認できません','','接続を確認してください。');
  return status('ready','利用可能');
 }
@@ -33,6 +34,8 @@ function turnStatus(r){
  return status('unconfirmed','秘書の受付・結果が未確認',r.error||r.runModel?.state.reason||'','送信結果の確認が必要です。');
 }
 export function conversationTurn(r,agent){
+ const startup=agent&&(agent.agentModel?agentControls(agent):agent);
+ if(startup?.startupProgress&&startup.startupRunId===r.id&&r.initialLaunch&&r.runModel?.state.kind==='sent')return status('starting','起動中・初回入力の受付照合中','','入力は保存済みです。受付完了はまだ確認していません。再送せずお待ちください。');
  const value=turnStatus(r),explanation=continuationStatus(r,{agent,agentId:agent?.id,error:agent?.error});
  return {...value,...(explanation?{explanation}:{})};
 }
@@ -60,6 +63,8 @@ function executionJob(data,q){
  else if(state(r)==='queued')work=status('queued','仕事を保存済み・配送待ち',r.error||r.queuedReason||'','');
  else if(state(r)==='awaiting_input')work=status('receipt-pending','担当の受付照合中',r.error||'','');
  else if(state(r)==='running')work=status('working','担当が入力を受付済み','','');
+ else if(w.state.kind==='active'&&state(r)==='completed'&&accepted(r))work=status('reported-unsubmitted','応答済み・未提出','応答は届いていますが、担当の提出記録はありません。','追加作業や待機がなければ、担当が村内のfinishで提出します。目的達成の認定とは別です。');
+ else if(w.state.kind==='submitted')work=status('submitted','提出済み・成果確認待ち');
  else work=status('pending','作業中');
  return {id:q.id,workId:w.id,assigneeAgentId:w.assignee,assigneeName:leader?.name||'担当不明',leaderAgentId:w.assignee,leaderName:leader?.name||'担当不明',instruction:(q.instruction||'').slice(0,160),runId:r?.id,deliveryRunId:delivery?.id,humanApproval:'not-inferred',...work,explanation:w.state.kind==='active'?continuationStatus(r,{agent:leader,agentId:leader?.id,error:leader?.error}):null};
 }

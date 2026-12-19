@@ -1,3 +1,4 @@
+import {verifiedStartup,STARTUP_DISPLAY_WINDOW_MS} from './startup-progress.mjs';
 import {contractIdentity,assertContractIdentity,assertSlotContract} from './contract-identity.mjs';
 import {prepareProjectMigration,endedProjectHistory} from './project-migration.mjs';
 import {discoverTerminalHosts,terminalLink} from './terminal-links.mjs';
@@ -538,6 +539,14 @@ export class DirectAgents {
       await this.save();return w;
     }));
   }
+  async workplaceStatus(id){
+    const w=this.data.workshops.find(w=>w.id===id);if(!w)fail('工房がありません',404);
+    const paths=[...w.workplaces],connection=structuredClone(w);
+    const script='import os,json,sys; print(json.dumps([{ "path":p,"directory":os.path.isdir(p),"accessible":os.path.isdir(p) and os.access(p,os.R_OK|os.X_OK)} for p in json.loads(sys.argv[1])]))';
+    const result=JSON.parse(await this.execute({id:'workshop:'+id,connection},['python3','-c',script,JSON.stringify(paths)]));
+    if(JSON.stringify(this.data.workshops.find(w=>w.id===id))!==JSON.stringify(connection))fail('工房設定が変わりました。再確認してください');
+    return {workshopId:id,checkedAt:now(),paths:result};
+  }
   agent(id){return this.data.agents.find(a=>a.id===id)||fail('Agentがありません',404);}
   async execute(a,args){
     const type=a.connection.connectionType || 'ssh';
@@ -784,6 +793,12 @@ export class DirectAgents {
       let setupRequired=false;
       if(s.alive&&(!s.agentSessionId||!snapshot.available)){const capture=await this.observationPmux(a,'tab','capture','-w',a.workspaceId,a.tabId);setupRequired=/Do you trust|trust this|trust the contents/i.test(capture.content||'');}
       const authentication=await observeAuthentication(this,a,snapshot,s);
+      const launching=this.data.runs.find(r=>r.agentId===a.id&&r.initialLaunch&&r.runModel?.state.kind==='sent');
+      let startupProgress=false;
+      if(launching&&!setupRequired&&!snapshot.turns.length){
+       const evidence=await this.observationPmux(a,'tab','initial-status',launching.id);
+       startupProgress=verifiedStartup(a,launching,evidence,s,snapshot);
+      }
       const roots={agent:a,runs:this.data.runs.filter(r=>r.agentId===a.id)};
       return await this.persist(async()=>{
       assertObservationHost(host,generation,this.monitor?.hosts.get(hostKey(a)),observationGeneration);
@@ -791,7 +806,7 @@ export class DirectAgents {
       if(!a.agentModel)bindAgent(a);
       const freshClaude=a.provider==='claude'&&snapshot.unrecorded===true&&s.alive&&ready(s)&&s.lastEvent?.name==='session-start'&&!s.lastUserMessage&&noCurrentRuntimeSends(a,this.data.runs,s,snapshot,createHash('sha256').update(this.startupInstructions(a)).digest('hex'));
       a.authenticationObservation=authentication;
-      a.error=null;applyExecutionObservation(a,snapshot,s,{host,freshClaude,setupRequired,previousSession:a.observedSessionId});
+      a.error=null;applyExecutionObservation(a,snapshot,s,{host,freshClaude,setupRequired,previousSession:a.observedSessionId});a.executionObservation.startupProgress=startupProgress;a.executionObservation.startupRunId=startupProgress?launching.id:null;a.executionObservation.startupExpiresAt=startupProgress?Date.parse(launching.dispatchAttemptedAt)+STARTUP_DISPLAY_WINDOW_MS:0;
       a.modelInfo=sessionModel(snapshot,s);
       a.setupRequired=setupRequired;
       const latest=snapshot.turns.at(-1);
