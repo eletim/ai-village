@@ -1,3 +1,4 @@
+import {workplaceScript} from '../server/workplace.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -27,6 +28,7 @@ test('remote config rejects loopback, credentials, untrusted HTTP and invalid pa
 async function fixture(t){
  const dir=await mkdtemp(join(tmpdir(),'agent-connection-'));t.after(()=>rm(dir,{recursive:true,force:true}));const calls=[];let fail=false,version=1;
  const remote=async args=>{calls.push(args);if(args[0]==='env'){if(fail)throw Error('HTTP 401');return JSON.stringify({ok:true,clientConnectionVersion:version,result:d.rules.specification()});}
+ if(args[0]==='python3'&&args[2]===workplaceScript)return JSON.stringify({ok:true});
  if(args[0]==='python3'&&args[2]===installInstructionsScript)return JSON.stringify({installed:true,hash:hash(args.at(-1))});
  if(args[1]==='tab'&&args[2]==='capabilities')return JSON.stringify({initialCodexLaunch:{ownedInput:1,client:1}});
  if(args[1]==='tab'&&args[2]==='list')return JSON.stringify({tabs:[{workspaceId:'ws-test',tabId:'initial',sessionName:'shell'}]});
@@ -53,7 +55,7 @@ test('remote leader startup uses host CLI and scoped rules; persistence freezes 
  assert.equal(secretary.villageConnection,undefined);assert.equal(secretary.inputEnvelope.contract,5);
  assert.deepEqual(d.discovery().agents.find(x=>x.agentId===a.id).leaderForProjects,[project.id]);
  assert.equal(d.instructionStatus(a.id).connectionAccess.readProbeRequired,true);assert.equal(a.inputEnvelope.mode,'startup-v2');const body=d.startupInstructions(a);assert.match(body,/100\.64\.0\.2:15680/);assert.match(body,/remote dir/);assert.match(body,/VILLAGE_AGENT_ID/);
- assert.equal(a.inputEnvelope.hash,hash(body));assert.equal(f.calls[0][0],'env');assert.equal(f.calls[1][1],'workspace');
+ assert.equal(a.inputEnvelope.hash,hash(body));assert.equal(f.calls[0][0],'env');assert.equal(f.calls[1][2],workplaceScript);assert.equal(f.calls[2][1],'workspace');
  const ops=new VillageOperations({dir:f.options.dir},null,{direct:d});const result=await ops.execute(['rules','get','work','leader','--agent',a.id]);
  assert.equal(result.ok,true);assert.match(result.result.text,/followup/);assert.equal(result.result.revision,d.rules.specification().revision);
  const local={id:'local',connection:{connectionType:'local'}};assert.equal(d.startupInstructions(local),new AgentRules(d.villageUrl).startup());

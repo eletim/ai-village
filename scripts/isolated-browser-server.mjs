@@ -4,7 +4,7 @@ import {realpath,readFile,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve,sep} from 'node:path';
 const port=Number(process.argv[2]),state=await realpath(process.env.VILLAGE_STATE_DIR||'');
-if(!Number.isInteger(port)||port<1024||port===5173||port>65535||!state.startsWith(await realpath(tmpdir())+sep)||process.env.VILLAGE_NOTIFICATIONS!=='false')throw Error('Isolated browser port/state/notification configuration required');
+if(state===resolve('.')||resolve('.').startsWith(state+sep)||!Number.isInteger(port)||port<1024||port===5173||port>65535||!state.startsWith(await realpath(tmpdir())+sep)||process.env.VILLAGE_NOTIFICATIONS!=='false')throw Error('Isolated browser port/state/notification configuration required');
 const child=spawn(process.execPath,['scripts/dev.mjs','--port',String(port),'--host','127.0.0.1'],{stdio:['ignore','pipe','inherit']});
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>child.kill(signal));
 child.on('exit',code=>process.exit(code??1));
