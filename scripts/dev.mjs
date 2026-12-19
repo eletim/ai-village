@@ -80,6 +80,8 @@ const handleRequest = async (req, res) => {
           if(params.get('view')==='map'&&leanFetch)return json(res,200,mapSnapshot(direct.presentation()));
           return json(res,200,direct.snapshot());
         }
+        const workplaceStatus=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})\/workplaces$/);
+        if(req.method==='GET'&&workplaceStatus)return json(res,200,await direct.workplaceStatus(workplaceStatus[1]));
         const history=pathname.match(/^\/api\/direct\/agents\/([^/]+)\/history$/);
         if(req.method==='GET'&&history){
           const params=new URL(req.url,'http://localhost').searchParams,page=historyPage(direct.presentation(),history[1],params.get('before'),{lazyBodies:leanFetch&&params.get('bodies')==='lazy'});
