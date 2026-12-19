@@ -1,3 +1,4 @@
+import {workplaceScript} from '../server/workplace.mjs';
 import {compatibilityDTO} from '../server/request-compatibility.mjs';
 import {changeRun} from '../server/run-lifecycle.mjs';
 import {inputHash} from './model-fixtures.mjs';
@@ -22,6 +23,7 @@ export async function fixture(t,{reportMode=false,protocol=1,commonRequests=fals
   const agent=service?.data.agents.find(a=>args.includes(a.workspaceId)||args.includes('session-'+a.workspaceId?.replace(/^ws-/,'')))?.id||id;
   const owner=service?.data.agents.find(a=>a.id===agent),runtimeId=owner?.workspaceId?.replace(/^ws-/, '')||agent;
   const native=runtimes.get(runtimeId);
+  if(args[0]==='python3'&&args[2]===workplaceScript)return JSON.stringify({ok:true});
   if(args[0]==='python3'&&args[2]===verifyInstructionsScript){promptChecks++;if(promptState==='error')throw Error('read failed');return JSON.stringify({verified:promptState==='intact'});}
   if(args[0]==='python3')return JSON.stringify(native);
   if(args[2]==='status')return JSON.stringify({alive:!cliStopped,cliState:testView(native.turns.at(-1))?.state==='running'?'busy':'idle',agentSessionId:'session-'+runtimeId});

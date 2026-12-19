@@ -1,3 +1,4 @@
+import {requireWorkplace} from './workplace.mjs';
 import {verifiedStartup,STARTUP_DISPLAY_WINDOW_MS} from './startup-progress.mjs';
 import {contractIdentity,assertContractIdentity,assertSlotContract} from './contract-identity.mjs';
 import {prepareProjectMigration,endedProjectHistory} from './project-migration.mjs';
@@ -539,13 +540,17 @@ export class DirectAgents {
       await this.save();return w;
     }));
   }
-  async workplaceStatus(id){
-    const w=this.data.workshops.find(w=>w.id===id);if(!w)fail('工房がありません',404);
-    const paths=[...w.workplaces],connection=structuredClone(w);
-    const script='import os,json,sys; print(json.dumps([{ "path":p,"directory":os.path.isdir(p),"accessible":os.path.isdir(p) and os.access(p,os.R_OK|os.X_OK)} for p in json.loads(sys.argv[1])]))';
-    const result=JSON.parse(await this.execute({id:'workshop:'+id,connection},['python3','-c',script,JSON.stringify(paths)]));
-    if(JSON.stringify(this.data.workshops.find(w=>w.id===id))!==JSON.stringify(connection))fail('工房設定が変わりました。再確認してください');
-    return {workshopId:id,checkedAt:now(),paths:result};
+  async deleteWorkshop(id,{updatedAt}={}){
+    return this.locked('projects',()=>this.locked('workshop:'+id,()=>this.persist(async()=>{
+      const w=this.data.workshops.find(w=>w.id===id);if(!w)fail('工房がありません',404);
+      if(!updatedAt||updatedAt!==w.updatedAt)fail('工房設定が変わりました。最新の登録を確認してください');
+      const agents=this.data.agents.filter(a=>a.workshopId===id||a.connection?.id===id);
+      const unsafe=agents.filter(a=>!a.deletedAt||!a.terminatedAt||a.agentModel?.observation?.process!=='absent'||!a.connection||this.data.runs.some(r=>r.agentId===a.id&&!['ended','cancelled'].includes(r.runModel?.state.kind)));
+      const projects=this.data.projects.filter(p=>p.workspaceBindings?.some(b=>b.connection?.id===id)||p.workspaceMigration?.legacy?.some(b=>b.connection?.id===id));
+      if(unsafe.length||projects.length)fail('工房の参照が残っています。Agent: '+unsafe.map(a=>a.id).join(',')+' Project: '+projects.map(p=>p.id).join(',')+'。登録は削除していません');
+      this.data.workshops=this.data.workshops.filter(w=>w.id!==id);await this.save();
+      return {id,deleted:true,retainedAgentHistory:agents.map(a=>a.id),externalResourcesChanged:false};
+    })));
   }
   agent(id){return this.data.agents.find(a=>a.id===id)||fail('Agentがありません',404);}
   async execute(a,args){
@@ -561,14 +566,16 @@ export class DirectAgents {
   async pmux(a,...args){return JSON.parse(await this.execute(a,['purplemux',...args]));}
   async runtime(a,status){this.runtimeReader ||= new RuntimeReader(this.dir);return this.runtimeReader.read(a,status,(agent,args)=>this.observationCommand(agent,args));}
   async create(input){return this.locked('projects',()=>this.locked('create:'+input.requestId,()=>this.createOnce(input)));}
-  async createOnce({workshopId,cwd,name='Agent',requestId,provider='codex',location='workshop',projectId=null,launchProfile}){
+  async createOnce({workshopId,cwd,name='Agent',requestId,provider='codex',location='workshop',projectId=null,launchProfile,workshopUpdatedAt}){
     launchProfile=parseLaunchProfile(launchProfile,provider);
     if(typeof requestId!=='string'||! /^[\w-]{8,100}$/.test(requestId))fail('requestIdが必要です',400);
-    const creationInput={workshopId,cwd,name,provider,location,projectId:projectId||null,...(launchProfile?{launchProfile}:{})};
+    const creationInput={workshopId,cwd,name,provider,location,projectId:projectId||null,...(workshopUpdatedAt?{workshopUpdatedAt}:{}),...(launchProfile?{launchProfile}:{})};
     const old=this.data.agents.find(a=>a.requestId===requestId);if(old){const original=old.creationInput||{workshopId:old.workshopId,cwd:old.cwd,name:old.name,provider:old.provider||'codex',location:old.location||'workshop',projectId:old.projectId||null};if(JSON.stringify(original)!==JSON.stringify(creationInput))fail('requestIdの再利用です');return old;}
     projectId ||= null;if(projectId)this.writableProject(projectId);
     if(!['codex','claude'].includes(provider)||!['mayor','workshop'].includes(location))fail('Agent種類または場所が不正です',400);
     const w=this.data.workshops.find(w=>w.id===workshopId);if(!w||!w.workplaces.includes(cwd))fail('工房と登録済み作業場所を選んでください',400);
+    if(workshopUpdatedAt&&w.updatedAt!==workshopUpdatedAt)fail('工房設定が変わりました。最新の登録を確認してください');
+    const workshopVersion=JSON.stringify(w);
     if(location==='mayor'&&w.connectionType!=='local')fail('秘書はローカル工房の実行環境を選んでください',400);
     if(typeof name!=='string'||!name.trim()||name.length>120)fail('Agent名が不正です',400);
     const a={...(launchProfile?{launchProfile}:{}),id:randomUUID(),requestId,creationInput,workshopId,connection:structuredClone(w),cwd,name,provider,location,projectId,metadataRevision:0,createdAt:now()};
@@ -577,11 +584,13 @@ export class DirectAgents {
       a.villageConnection.rulesAgentId=a.id;
       await checkRemoteConnection(this,a);
     }
+    await requireWorkplace(this,a);
+    if(JSON.stringify(this.data.workshops.find(w=>w.id===workshopId))!==workshopVersion)fail('工房設定が変わりました。最新の登録を確認してください');
     if(launchProfile)await this.checkCapability(a,'launchProfile');
     const managed=projectManaged(this.data.projects.find(p=>p.id===projectId));
     const initial=provider==='codex'&&w.connectionType==='local';
     if(initial)await this.checkCapability(a,'initialCodexLaunch');
-    await this.persist(async()=>{bindAgent(a);agentChange(a,{type:'start',actor:'human'});this.data.agents.push(a);await this.save();});
+    await this.persist(async()=>{if(JSON.stringify(this.data.workshops.find(w=>w.id===workshopId))!==workshopVersion)fail('工房設定が変わりました。最新の登録を確認してください');bindAgent(a);agentChange(a,{type:'start',actor:'human'});this.data.agents.push(a);await this.save();});
     return this.locked(a.id,async()=>{
       try{
         if(managed){await prepareProjectAgent(this,a);return a;}

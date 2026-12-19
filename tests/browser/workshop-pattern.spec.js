@@ -14,9 +14,11 @@ for(const theme of ['dark','light','sepia'])test(`${theme}: edit all eight cells
  await page.locator('[data-edit]').click();await page.setViewportSize({width:390,height:844});await page.locator('.pattern-grid').scrollIntoViewIfNeeded();await page.screenshot({path:`/tmp/village-pattern-${theme}-mobile.png`});expect(await page.locator('.pattern-grid').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
 });
 test('isolated HTTP pattern-only update preserves connection, rejects invalid cells and CLI advertises operation',async({request})=>{
- const created=await request.post('/api/direct/workshops',{data:{name:'HTTP fixture',connectionType:'local',baseUrl:'http://127.0.0.1:9999',workplaces:['/tmp/fixture'],iconPattern:pattern}});expect(created.ok()).toBe(true);const w=await created.json();
- const updated=await request.put('/api/direct/workshops/'+w.id,{data:{iconPattern:Array(8).fill('diamond')}});expect(updated.ok()).toBe(true);const result=await updated.json();expect(result.workplaces).toEqual(w.workplaces);expect(result.connectionType).toBe('local');expect(result.baseUrl).toBe(w.baseUrl);
+ const created=await request.post('/api/direct/workshops',{data:{name:'HTTP fixture',connectionType:'local',baseUrl:'http://127.0.0.1:9999',workplaces:['/tmp/fixture'],iconPattern:pattern}});expect(created.ok()).toBe(true);const w=await created.json();let latest=w;try{
+ const updated=await request.put('/api/direct/workshops/'+w.id,{data:{iconPattern:Array(8).fill('diamond')}});expect(updated.ok()).toBe(true);const result=await updated.json();latest=result;expect(result.workplaces).toEqual(w.workplaces);expect(result.connectionType).toBe('local');expect(result.baseUrl).toBe(w.baseUrl);
  expect((await request.put('/api/direct/workshops/'+w.id,{data:{iconPattern:['invalid']}})).status()).toBe(400);
  const cli=await request.post('/api/village',{data:{argv:['workshops','pattern',w.id,JSON.stringify(pattern)]}});expect((await cli.json()).result.iconPattern).toEqual(pattern);
  const help=await request.post('/api/village',{data:{argv:['help']}});expect((await help.json()).result.some(c=>c.name==='workshops pattern')).toBe(true);
+ const current=await request.get('/api/direct');latest=(await current.json()).workshops.find(x=>x.id===w.id);
+ }finally{const snapshotBefore=await request.get('/api/direct');latest=(await snapshotBefore.json()).workshops.find(x=>x.id===w.id);const deleted=await request.post('/api/direct/workshops/'+w.id+'/delete',{data:{updatedAt:latest.updatedAt}});expect(deleted.ok(),await deleted.text()).toBe(true);const snapshot=await request.get('/api/direct');expect((await snapshot.json()).workshops.some(x=>x.id===w.id)).toBe(false);}
 });
