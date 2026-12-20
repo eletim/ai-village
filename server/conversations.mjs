@@ -274,8 +274,8 @@ export class Conversations {
    if(actor.conversationSource?.kind==='secretary')fail('旧中継入力は履歴閲覧専用です。新しい対象付き入力が必要です',403);
    if(x.assigneeAgentId!==undefined&&(action!=='job'||x.continue===true||['continuesRequestId','humanRequestId','purposeId','deliveryId','expectedPurposeVersion','reopenRunId'].some(k=>x[k]!==undefined)))fail('担当指定は新規依頼だけで使えます。継続の担当は既存依頼から照合します',400);
    if(action==='followup'){
-    if(Object.keys(x).some(k=>!['conversationId','actorRunId','operationId','purposeId','instruction','repair'].includes(k)))fail('追加指示は目的IDと残作業を指定してください。追加権限は新規依頼で扱います');
-    const duplicate=c.operations.find(o=>{try{const p=JSON.parse(o.payload);return p.action==='followup'&&p.input.actorRunId===x.actorRunId&&p.input.purposeId===x.purposeId&&p.input.instruction===x.instruction&&JSON.stringify(p.input.repair)===JSON.stringify(x.repair);}catch{return false;}});
+    if(Object.keys(x).some(k=>!['conversationId','actorRunId','operationId','purposeId','instruction'].includes(k)))fail('追加指示は目的IDと残作業を指定してください。追加権限は新規依頼で扱います');
+    const duplicate=c.operations.find(o=>{try{const p=JSON.parse(o.payload);return p.action==='followup'&&p.input.actorRunId===x.actorRunId&&p.input.purposeId===x.purposeId&&p.input.instruction===x.instruction&&!Object.hasOwn(p.input,'repair');}catch{return false;}});
     if(duplicate){c.operations.push({id:x.operationId,payload,receipt:structuredClone(duplicate.receipt),at:now()});await this.d.save();return structuredClone(duplicate.receipt);}
     const resolved=resolveFollowup(this,c,actor,x);action=resolved.action;x=resolved.input;
    }
