@@ -19,7 +19,7 @@ export function purposeView(data,q){
 }
 // Failure explanations and state changes are reports, not material to adopt.
 // Only result/question/extension material asks the secretary for a purpose decision.
-export const REPORT_DELIVERY_KINDS=['attention','important-change'];
+export const REPORT_DELIVERY_KINDS=['attention','important-change','waiting'];
 export function deliveryOf(c,r){return c?.deliveries.find(e=>e.runId===r.id&&e.id===r.conversationSource?.deliveryId)||null;}
 // Older records flagged every delivery; classify by the durable delivery kind instead.
 export function purposeDecisionRequired(data,r){

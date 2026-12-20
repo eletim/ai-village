@@ -10,7 +10,7 @@ export class RequestUnits {
   const members=new Set(recordedNodes(q).filter(n=>['active','waiting','review','submitted'].includes(n.state?.kind)||n.replyContract===6&&n.state?.kind==='withdrawn'&&this.d.data.runs.some(r=>r.workId===n.id&&(['sent','running','unconfirmed'].includes(r.runModel?.state.kind)||r.runModel?.state.outcome==='unconfirmed'))).map(n=>n.assignee).filter(Boolean));
   // A completed scope still owns its delivery intent. Recipient observations
   // must reconcile that intent even after the worker left the active index.
-  if(q.conversationId&&recordedNodes(q).some(n=>n.replyContract===6&&n.resultDelivery&&n.resultDelivery.status!=='delivered')){
+  if(q.conversationId&&recordedNodes(q).some(n=>n.replyContract===6&&(n.resultDelivery&&n.resultDelivery.status!=='delivered'||n.waits?.some(w=>w.notification?.deliveryId&&w.notification.status!=='delivered')))){
    const recipient=this.d.data.conversations?.find(c=>c.id===q.conversationId)?.agentId;if(recipient)members.add(recipient);
   }
   this.members.set(q.id,members);
