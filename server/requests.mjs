@@ -1,3 +1,4 @@
+import {settleWaitDelivery,notifyHumanWaits} from './request-wait-delivery.mjs';
 import {scopeOpen} from './state/work-contract.ts';
 import {ordinaryReplyDeliverable} from './reply-wait.mjs';
 import {ownsResponse} from './run-lifecycle.mjs';
@@ -414,6 +415,7 @@ export class RequestFlow {
      changed=true;
     }
    }
+   if(!q.integrity&&settleWaitDelivery(this,q))changed=true;
    if(!q.integrity&&q.conversationId&&this.d.conversations.settle(q))changed=true;
    if(q.integrity||requestStatus(q)!=='active'&&(requestStatus(q)!=='completed'||q.completedAt))continue;
    const before=JSON.stringify(q);
@@ -493,6 +495,7 @@ export class RequestFlow {
  if(wait){await dispatched;await Promise.allSettled([...this.dispatching.values()]);}
  }
  async notifications(requests=this.requests){
+  await notifyHumanWaits(this,requests);
   for(const q of requests.filter(q=>requestNotificationTarget(q)&&q.notification?.status==='pending')){
    await this.d.locked('notify:'+q.id,async()=>{
     const claimed=await this.d.persist(async()=>{

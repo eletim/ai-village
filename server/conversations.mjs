@@ -1,3 +1,4 @@
+import {waitMessage} from './request-wait-delivery.mjs';
 import {ordinaryReplyDeliverable} from './reply-wait.mjs';
 import {ownsResponse} from './run-lifecycle.mjs';
 import {diagnosticReports} from './diagnostic-reports.mjs';
@@ -39,6 +40,7 @@ function plainDelivery(data,c,q,kind,material,id){
  const label=purposeLabel(data,c,q),worker=data.agents.find(a=>a.id===rootNode(q).assignee),sender='担当（'+(worker?.name||rootNode(q).assignee)+'）';
  const body=text=>{text=String(text||'');return text.length<=DELIVERY_BODY_LIMIT?text:text.slice(0,DELIVERY_BODY_LIMIT)+'\n\n（長いため途中までです。全文：conversations read '+c.id+' RUN_ID \'{"kind":"delivery","id":"'+id+'"}\'。RUN_ID は末尾のタグの値）';};
  if(kind==='important-change'&&material.diagnostic)return sender+'から村の異常診断の報告が届きました（'+label+'）。仕事の完了や新しい操作許可ではありません。状況を人間に説明し、診断担当の待機を維持してください。\n\n'+body(material.text);
+ if(kind==='waiting')return waitMessage(material);
  if(kind==='progress')return sender+'から途中の返答が届きました（'+label+'）。担当範囲はまだ提出されていません。追加指示が不要なら状況を説明して待ってください。\n\n'+body(material.output);
  if(kind==='result')return sender+'から報告が届きました（'+label+'）。\n\n'+body(material.output);
  if(kind==='question')return sender+'から質問が届きました（'+label+'）。\n\n'+body(material.text);
@@ -274,8 +276,8 @@ export class Conversations {
    if(actor.conversationSource?.kind==='secretary')fail('旧中継入力は履歴閲覧専用です。新しい対象付き入力が必要です',403);
    if(x.assigneeAgentId!==undefined&&(action!=='job'||x.continue===true||['continuesRequestId','humanRequestId','purposeId','deliveryId','expectedPurposeVersion','reopenRunId'].some(k=>x[k]!==undefined)))fail('担当指定は新規依頼だけで使えます。継続の担当は既存依頼から照合します',400);
    if(action==='followup'){
-    if(Object.keys(x).some(k=>!['conversationId','actorRunId','operationId','purposeId','instruction','repair'].includes(k)))fail('追加指示は目的IDと残作業を指定してください。追加権限は新規依頼で扱います');
-    const duplicate=c.operations.find(o=>{try{const p=JSON.parse(o.payload);return p.action==='followup'&&p.input.actorRunId===x.actorRunId&&p.input.purposeId===x.purposeId&&p.input.instruction===x.instruction&&JSON.stringify(p.input.repair)===JSON.stringify(x.repair);}catch{return false;}});
+    if(Object.keys(x).some(k=>!['conversationId','actorRunId','operationId','purposeId','instruction'].includes(k)))fail('追加指示は目的IDと残作業を指定してください。追加権限は新規依頼で扱います');
+    const duplicate=c.operations.find(o=>{try{const p=JSON.parse(o.payload);return p.action==='followup'&&p.input.actorRunId===x.actorRunId&&p.input.purposeId===x.purposeId&&p.input.instruction===x.instruction&&!Object.hasOwn(p.input,'repair');}catch{return false;}});
     if(duplicate){c.operations.push({id:x.operationId,payload,receipt:structuredClone(duplicate.receipt),at:now()});await this.d.save();return structuredClone(duplicate.receipt);}
     const resolved=resolveFollowup(this,c,actor,x);action=resolved.action;x=resolved.input;
    }

@@ -1,7 +1,7 @@
 import type {Node,Graph,Evidence,Submission} from './requests.ts';
 import type {Run} from './run.ts';
 import {accept,reject} from './common.ts';
-export type WaitRecord={id:string;reason:string;target:string;resumeOn:string;checkAt:number;createdAt:number;source:'agent'|'child'|'question'|'reservation';checkedAt?:number;resolvedAt?:number;resolution?:string};
+export type WaitRecord={id:string;reason:string;target:string;resumeOn:string;checkAt:number;createdAt:number;source:'agent'|'child'|'question'|'reservation';checkedAt?:number;resolvedAt?:number;resolution?:string;notification?:{id:string;status:string;deliveryId?:string;reason?:string}};
 export type ScopeState={kind:'active';review:string[]}|{kind:'waiting';waitIds:string[]}|{kind:'review';review:string[]}|{kind:'completed';by:'program';reason:string}|{kind:'withdrawn';reason:string};
 export type ResultDelivery={resultId:string;runId:string;status:'pending'|'queued'|'delivered'|'failed'|'unconfirmed';reason?:string};
 export const scopeOpen=(n:{state:{kind:string}})=>['active','waiting','review'].includes(n.state.kind);
@@ -12,7 +12,7 @@ export function registerWait(n:Node,w:WaitRecord){
  if(n.replyContract!==6||!scopeOpen(n))return reject('new-open-contract-required');
  if(!w.id||!w.reason?.trim()||!w.target?.trim()||!w.resumeOn?.trim()||!Number.isFinite(w.checkAt)||!Number.isFinite(w.createdAt)||w.checkAt<=w.createdAt||w.resolvedAt!==undefined)return reject('wait-requires-reason-target-trigger-future-check');
  if(n.waits?.some(x=>x.id===w.id))return reject('wait-id-already-used');
- return accept({...n,waits:[...(n.waits||[]),{...w}]});
+ return accept({...n,waits:[...(n.waits||[]),{...w,notification:{id:'wait:'+n.id+':'+w.id,status:'pending'}}]});
 }
 export function resolveWait(n:Node,id:string,at:number,reason:string){
  if(n.replyContract!==6||!scopeOpen(n))return reject('new-open-contract-required');
@@ -38,7 +38,7 @@ export function reconcileScope(n:Node,g:Graph,evidence:Evidence,at:number):Node{
  }
  if(n.conversationWait&&!n.inbox?.some(i=>i.id===n.conversationWait!.answerInputId&&i.handledBy))expected.set('question:'+n.conversationWait.reportId,{reason:'質問への回答待ち',target:n.conversationWait.reportId,resumeOn:'question-answer',source:'question'});
  const reservation=n.selfResume?.current;if(reservation?.status==='scheduled')expected.set('reservation:'+reservation.id,{reason:'登録済み再開予約',target:reservation.id,resumeOn:'reservation-input',source:'reservation',checkAt:Date.parse(reservation.at)});
- for(const [id,w] of expected)if(!allWaits.some(x=>x.id===id))allWaits.push({id,...w,createdAt:at,checkAt:w.checkAt??at+86400000});
+ for(const [id,w] of expected)if(!allWaits.some(x=>x.id===id))allWaits.push({id,...w,createdAt:at,checkAt:w.checkAt??at+86400000,notification:{id:'wait:'+n.id+':'+id,status:'pending'}});
  for(let i=0;i<allWaits.length;i++)if(allWaits[i].source!=='agent'&&!expected.has(allWaits[i].id)&&allWaits[i].resolvedAt===undefined)allWaits[i]={...allWaits[i],resolvedAt:at,resolution:'基盤の対応事実を照合'};
  n={...n,waits:allWaits};
  const waits=allWaits.filter(w=>w.resolvedAt===undefined);
