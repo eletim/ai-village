@@ -26,7 +26,7 @@ Mermaid仕様は実装前の52caccaで保存。実装・テストの同時コピ
 |旧報告生成設定と新契約|fixture|human-delivery-first.logで不備再現。新契約は保存済み結果を公開、報告runを追加しない|
 |打ち切り子の後発終端と親への配送|fixture|cancel-child-first/fixed2.log。仕事を戻さず実行を追跡|
 |旧/新契約併存、旧未提出を勝手に閉じない|fixture|coexist.log、固定起動hash不変、旧finish互換|
-|新契約finish/採用拒否|fixture/API|旧契約だけ互換。新契約の完了宣言・採用claimを拒否|
+|新契約finish/採用拒否|実Codex+fixture/API|real-rejection-observed.json。finishはHTTP409/exit1をAgentが認識、通常応答後に自動完了。採用claimはfixture|
 |通常子followupは完了子を戻さない|fixture/公開コマンド|child-followup-first/fixed.log、参照付き兄弟仕事|
 |秘書followupに新しい人間許可が必要|fixture/公開経路|secretary-followup/fixed.log。旧結果配送だけの新仕事化を拒否|
 |図だけ/実装だけの不整合検出|mutation|図の辺変更と実ソースの終状態ガード除去を検出。一時変異ファイルは削除|
@@ -34,6 +34,8 @@ Mermaid仕様は実装前の52caccaで保存。実装・テストの同時コピ
 |移行/削除の不明保護|fixture|runtimeAdoptionBlockersは新旧の不明を拒否。Project削除・引継ぎも同じ不明判定|
 
 実機とfixtureは同等扱いしない。不明観測の注入、保存競合、配送失敗/再試行、旧契約併存はfixture検証で、実provider障害を起こした検証ではない。遠隔/Claudeの今回の新契約は未検証。
+
+直近集計: Node 1202成功/0失敗/既存skip 1、関連20成功、関連ブラウザ10成功。別途既存ブラウザ2件失敗を変更前にも再現（下記）。check/typecheck/build成功。
 
 ## 初回失敗と訂正
 
