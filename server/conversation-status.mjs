@@ -47,6 +47,12 @@ function executionJob(data,q){
  const c=data.conversations?.find(c=>c.id===q.conversationId);
  const event=c?.deliveries.findLast(e=>e.humanRequestId===q.id&&e.kind==='result'),delivery=event&&data.runs.find(r=>r.id===event.runId);
  let work;
+ if(w.replyContract===6){
+  const labels={active:'作業中',waiting:'待ち',review:'要確認',completed:'完了',withdrawn:'打ち切り'};
+  const d=w.resultDelivery;
+  const reason=w.state.kind==='review'?w.state.review.join(', '):w.state.kind==='waiting'?(w.waits||[]).filter(x=>x.resolvedAt===undefined).map(x=>x.reason).join(' / '):w.state.kind==='withdrawn'?'実行停止とは別です。未確認の実行は追跡を継続します。':d&&d.status!=='delivered'?'返答配送: '+d.status:'';
+  return {id:q.id,workId:w.id,humanApproval:'not-inferred',...status(w.state.kind,labels[w.state.kind],reason,w.state.kind==='review'?'既存の入力/実行証拠を確認してください。自動再送しません。':''),resultDelivery:d};
+ }
  if(w.state.kind==='withdrawn')work=status('withdrawn','仕事は取り下げ済み','','送信済みの外部操作の取消とは別です。');
  else if(w.state.kind==='completed'){
   const ds=state(delivery);

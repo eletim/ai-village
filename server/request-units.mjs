@@ -7,7 +7,7 @@ export class RequestUnits {
  reset(){this.maps={requests:new Map(),runs:new Map(),agents:new Map()};this.lengths={requests:0,runs:0,agents:0};this.arrays={};this.runsByRequest=new Map();this.requestsByAgent=new Map();this.members=new Map();}
  indexRequest(q){
   for(const a of this.members.get(q.id)||[])this.requestsByAgent.get(a)?.delete(q.id);
-  const members=new Set(recordedNodes(q).filter(n=>['active','submitted'].includes(n.state?.kind)).map(n=>n.assignee).filter(Boolean));
+  const members=new Set(recordedNodes(q).filter(n=>['active','waiting','review','submitted'].includes(n.state?.kind)).map(n=>n.assignee).filter(Boolean));
   this.members.set(q.id,members);
   for(const a of members){if(!this.requestsByAgent.has(a))this.requestsByAgent.set(a,new Set());this.requestsByAgent.get(a).add(q.id);}
  }

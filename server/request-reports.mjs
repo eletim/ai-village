@@ -52,8 +52,9 @@ export class RequestReports {
  }));}
  pending(requests=this.flow.requests){return requests.filter(q=>!q.integrity).flatMap(q=>q.requestGraph.nodes.flatMap(w=>{
   const s=w.metadata.reporting;
-  if(w.planned||w.state.kind!=='active')return [];
+  if(w.planned||!['active','waiting','review'].includes(w.state.kind))return [];
   const reservation=w.selfResume,extra=reservation?.current?.status==='scheduled'&&!reservation.current.event?[{q,w,kind:'resume',at:Date.parse(reservation.current.at),version:reservation.version}]:[];
+  extra.push(...(w.waits||[]).filter(x=>x.source!=='reservation'&&x.resolvedAt===undefined&&x.checkedAt===undefined).map(x=>({q,w,kind:'wait',at:x.checkAt,version:x.id})));
   if(!s)return extra;
   return extra.concat(['report','completion'].flatMap(kind=>s[kind+'At']&&!s.expired?.[kind]&&!(kind==='report'&&s.reportReceivedAt)?[{q,w,kind,at:Date.parse(s[kind+'At']),version:s.version}]:[]));
  }));}
@@ -79,6 +80,7 @@ export class RequestReports {
   for(const id of ids)try{await f.d.units.run(id,()=>f.d.locked('request-graph',()=>f.d.persist(async()=>{
    const q=f.root(id),due=this.pending([q]).filter(e=>e.at<=this.clock());if(!due.length)return;
    for(const {w,kind,version} of due){
+    if(kind==='wait'){const wait=w.waits?.find(x=>x.id===version);if(wait)wait.checkedAt=this.clock();applyGraph(f.d.data,q,{type:'observe',actor:'program',at:this.clock()});q.revision++;continue;}
     if(kind==='resume'){fireSelfResume(f,q,w,version);q.revision++;continue;}
     const s=w.metadata.reporting,event={id:randomUUID(),kind:'deadline-exceeded',deadlineKind:kind,workId:w.id,version,at:new Date(this.clock()).toISOString(),deadline:s[kind+'At']};
     w.metadata.reporting=transitionReporting(s,{type:'expire',kind,version,now:this.clock(),event});q.revision++;

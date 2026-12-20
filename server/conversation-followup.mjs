@@ -23,9 +23,13 @@ export function resolveFollowup(conversations,c,actor,x){
  let humanAfter=followupHuman(conversations.d,actor,q,{enforce:false}).human;
  if(decision&&actor.conversationSource?.kind==='agent'&&!context?.materialOnly){const bound=addressedScope(conversations.d,actor,'continue',w.id);if(bound.targetDecisionId===decision.id)humanAfter=bound.human;}
  requireFollowupHuman(decision,humanAfter);
+ if(w.replyContract===6&&w.state.kind==='completed'){
+  if(!humanAfter||humanAfter.id===original.requestedBy?.authorization?.runId||humanAfter.conversationSequence<=source.conversationSequence)fail('完了後の新仕事には新しい人間入力の許可が必要です。旧許可を引き継ぎません');
+  return {action:'job',input:{conversationId:c.id,actorRunId:actor.id,operationId:x.operationId,instruction:x.instruction,assigneeAgentId:w.assignee,authorization:{runId:humanAfter.id,quote:humanAfter.instruction},reference:{requestId:q.id,workId:w.id,resultId:w.resultDelivery?.resultId||null,authorizationInherited:false}}};
+ }
  const base={conversationId:c.id,actorRunId:actor.id,operationId:x.operationId,instruction:x.instruction,authorization:original.requestedBy.authorization};
  if(stopped)return {action:'continue-purpose',input:{...base,humanRequestId:q.id,workId:w.id,previousRunId:current.id,revision:q.revision}};
- if(['active','submitted'].includes(w.state.kind))return {action:'amend',input:{...base,humanRequestId:q.id}};
+ if(['active','waiting','review','submitted'].includes(w.state.kind))return {action:'amend',input:{...base,humanRequestId:q.id}};
  const event=c.deliveries.findLast(e=>e.humanRequestId===q.id&&e.kind==='result'&&data.runs.some(r=>r.id===e.runId&&accepted(r)&&r.conversationSequence<=actor.conversationSequence));
  if(!event)fail('保存成果の正式配送を待っています。配送後に同じ目的へ追加指示してください');
 
