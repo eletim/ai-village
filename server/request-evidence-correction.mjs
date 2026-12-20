@@ -11,7 +11,7 @@ export async function correctContractEvidence(flow,x){
   const q=flow.root(x.humanRequestId),w=flow.work(q,x.workId),r=flow.run(x.actorRunId),payload=JSON.stringify(x),old=q.requestGraph.operations.find(o=>o.id===x.operationId);
   if(old){if(old.payload!==payload||!old.evidenceCorrection)fail('operationIdの再利用です');return structuredClone(old.evidenceCorrection);}
   function boundary(){if(w.replyContract!==6||!r||r.workId!==w.id||r.humanRequestId!==q.id||w.currentRunId!==r.id||w.assignee!==r.agentId||w.runAgents[r.id]!==r.agentId||r.runModel.state.kind!=='unconfirmed'||r.runModel.supersededBy)fail('同じ新契約runの不明状態だけ証拠訂正できます');if(d.data.runs.some(o=>o.id!==r.id&&o.agentId===r.agentId&&['queued','sent','running'].includes(o.runModel?.state.kind)))fail('別の配送/実行があり訂正できません');}
-  boundary();const a=d.agent(r.agentId),before=JSON.stringify([a.inputEnvelope,a.workspaceId,a.tabId,a.sessionName,a.connection,r.runModel]);
+  boundary();const a=d.agent(r.agentId),identity=()=>JSON.stringify([a.id,a.projectId,a.provider,a.launchProfile,a.managedSlot,a.inputEnvelope,a.workspaceId,a.tabId,a.sessionName,a.connection,r.runModel]),before=identity();
   return d.locked(a.id,async()=>{
    const fixedHash=createHash('sha256').update(d.startupInstructions(a)).digest('hex');
    if(a.deletedAt||a.deletion||a.runtimeRetiredTo||a.runtimeUpgrade?.state==='prepared'||a.agentModel?.intent==='stop'||a.inputEnvelope?.hash!==fixedHash)fail('現役の固定契約と所有を確認してください');
@@ -23,7 +23,7 @@ export async function correctContractEvidence(flow,x){
    const existing=r.runModel.facts.findLast(f=>f.type==='input');if(existing&&(existing.sessionId!==snapshot.sessionId||existing.turnId!==observed.turnId||existing.inputId!==input.id&&!input.aliases?.some(i=>i.id===existing.inputId)))fail('元の受付証拠と一致しません');
    const proof={sessionId:snapshot.sessionId,turnId:observed.turnId,inputId:existing?.inputId||input.id,inputHash:input.hash,fileIdentity:snapshot.fileIdentity,contractHash:fixedHash,observedState:observed.state};
    return d.persist(async()=>{
-    boundary();if(before!==JSON.stringify([a.inputEnvelope,a.workspaceId,a.tabId,a.sessionName,a.connection,r.runModel]))fail('証拠照合中に所有/状態が変わりました');
+    boundary();if(before!==identity())fail('証拠照合中に所有/状態が変わりました');
     const at=Date.now();(r.evidenceCorrections||=[]).push({operationId:x.operationId,at,priorState:structuredClone(r.runModel.state),proof});
     if(existing)changeRun(r,{type:'reconcile-observation',actor:'program',at,operationId:x.operationId,...proof});
     else changeRun(r,{type:'input',actor:'program',at,sessionId:proof.sessionId,turnId:proof.turnId,inputId:proof.inputId,matchedRunId:r.id,text:input.text||'',competing:false});
