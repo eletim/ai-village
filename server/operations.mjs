@@ -12,7 +12,7 @@ const inputError=message=>Object.assign(new Error(message),{status:400});
 // operation doesn't require adding a new LLM action or teaching a keyword router.
 // `--run RUN` (or --run=RUN) may appear anywhere; the rest are the positional arguments.
 function secretaryCommand(direct,action,args){
- let run,assignee,target,diagnostic;const rest=[];
+ let run,assignee,target,diagnostic,repair;const rest=[];
  for(let i=0;i<args.length;i++){
   if(args[i]==='--run'){if(run!==undefined||i+1>=args.length)throw inputError('--run RUN を1つ指定してください。');run=args[++i];}
   else if(args[i].startsWith('--run=')){if(run!==undefined)throw inputError('--run RUN を1つ指定してください。');run=args[i].slice(6);}
@@ -22,6 +22,7 @@ function secretaryCommand(direct,action,args){
    if(!assignee||assignee.startsWith('--'))throw inputError('--assignee AGENT_ID を指定してください。');
   }
   else if(args[i]==='--target'){if(action!=='order'||target!==undefined)throw inputError('--target JSON はorderだけで1つ指定してください');target=JSON.parse(args[++i]);if(!target||typeof target!=='object'||Array.isArray(target))throw inputError('--target JSON を指定してください');}
+  else if(args[i]==='--repair'){if(action!=='followup'||repair!==undefined)throw inputError('--repair JSON はfollowupだけで1つ指定してください');repair=JSON.parse(args[++i]);if(!repair||typeof repair!=='object'||Array.isArray(repair))throw inputError('--repair JSON を指定してください');}
   else if(args[i]==='--diagnostic'){if(action!=='order'||diagnostic)throw inputError('--diagnostic は新規診断orderだけです');diagnostic=true;}
   else rest.push(args[i]);
  }
@@ -30,7 +31,7 @@ function secretaryCommand(direct,action,args){
  const count=(...allowed)=>{if(!allowed.includes(rest.length))throw inputError(action+' の引数の数が違います。使い方: village help');};
  if(action==='finish'){count(0);return c.finish(run);}
  if(action==='order'){count(1);return c.order(run,text(rest[0]),assignee,target,diagnostic);}
- if(action==='followup'){count(1,2);return rest.length===2?c.followup(run,rest[0],text(rest[1])):c.followup(run,undefined,text(rest[0]));}
+ if(action==='followup'){count(1,2);return rest.length===2?c.followup(run,rest[0],text(rest[1]),repair):c.followup(run,undefined,text(rest[0]),repair);}
  if(action==='accept'){count(1,2);return c.accept(run,text(rest.at(-1)),rest.length===2?rest[0]:undefined);}
  if(action==='ask'){count(1,2);return c.ask(run,text(rest.at(-1)),rest.length===2?rest[0]:undefined);}
  if(action==='withdraw'){count(2);return c.withdraw(run,rest[0],text(rest[1]));}
@@ -50,12 +51,14 @@ export class VillageOperations {
       ]:[]),
       ...(direct?[{name:'self-check history',usage:'self-check history RUN_ID (explicit bounded historical read; never adopts current runtime)',run:args=>{if(args.length!==1)throw inputError('RUN_IDを指定してください');const r=direct.flow.run(args[0]);if(!r)throw inputError('runが見つかりません');return readTrackedHistory(direct,direct.agent(r.agentId),r);}},{name:'self-check status',usage:'self-check status [JSON {keys:[checkKey],offset,limit,at}] (saved observations only; missingKeys is not healthy)',run:args=>{if(args.length>1)throw inputError('対象keyまたはページのJSONを一つ指定してください');return direct.selfCheck?.snapshot(args.length?JSON.parse(args[0]):{})||{error:'検査は未起動です',checks:[]};}},{name:'rules get',usage:'rules get work|report [ACTION] (read-only contract or operation help)',run:args=>{let agentId;const at=args.indexOf('--agent');if(at>=0){if(at!==args.length-2)throw inputError('--agent AGENT_ID');agentId=args[at+1];args=args.slice(0,at);}const rules=direct.rulesFor(agentId);if(args.length===2&&args[0]==='work')return rules.action(args[1]);if(args.length!==1)throw inputError('rules get work|report [ACTION]');return rules.specification(args[0]);}},{name:'agents instructions',usage:'agents instructions AGENT_ID (read-only startup contract and migration diagnosis)',run:args=>{if(args.length!==1)throw inputError('Agent ID required');return direct.instructionStatus(args[0]);}},{name:'agents list',usage:'agents list',run:args=>{if(args.length)throw inputError('usage: agents list');return direct.discovery();}}]:[]),
       ...(direct?[
+        {name:'conversations retry-delivery',usage:'conversations retry-delivery JSON {conversationId,actorRunId,operationId,deliveryId} 確定失敗の配送だけ再試行。不明は再送禁止。',mutation:true,run:args=>direct.conversations.retryDelivery(JSON.parse(args[0]))},
         {name:'conversations get',usage:'conversations get CONVERSATION_ID [ACTOR_RUN_ID] (Agent: always pass current run; ordered turn view)',run:args=>{if(![1,2].includes(args.length))throw inputError('CONVERSATION_ID [ACTOR_RUN_ID]');return direct.conversations.read(args[0],args[1]);}},
         {name:'conversations display',usage:conversationDisplayUsage,mutation:true,run:args=>{if(args.length!==1)throw inputError('JSONを1つ指定してください');return direct.conversations.display(JSON.parse(args[0]));}},
         {name:'conversations read',usage:'conversations read CONVERSATION_ID ACTOR_RUN_ID JSON {kind:turn|purpose|delivery|relay,id} or array (1-16 materials)',run:args=>{if(args.length!==3)throw inputError('CONVERSATION_ID ACTOR_RUN_ID JSON');return direct.conversations.material(args[0],args[1],JSON.parse(args[2]));}},
-        {name:'conversations followup',usage:'conversations followup JSON {conversationId,actorRunId,operationId,purposeId,instruction} (same permission; atomically supplement/continue/reopen)',mutation:true,run:args=>{if(args.length!==1)throw inputError('JSONを1つ指定してください');return direct.conversations.followup(JSON.parse(args[0]));}},
+        {name:'conversations followup',usage:'conversations followup JSON {conversationId,actorRunId,operationId,purposeId,instruction,repair?} (completed: new referenced work; explicit bound repair or new human permission)',mutation:true,run:args=>{if(args.length!==1)throw inputError('JSONを1つ指定してください');return direct.conversations.followup(JSON.parse(args[0]));}},
         ...['input','job','amend','withdraw','decide'].map(action=>({name:'conversations '+action,usage:action==='input'?'conversations input JSON {conversationId,actorRunId,operationId,instruction} (target? interpreted human reference; otherwise retained human scope)':action==='decide'?conversationDecisionUsage:(action==='job'?'新規依頼の担当指定は assigneeAgentId（省略時Projectリーダー）。継続時は指定不可。 ':'')+'conversations '+action+' JSON {conversationId,actorRunId,operationId,instruction,authorization:{runId,quote},humanRequestId?,deliveryId?,expectedPurposeVersion?,reason?,reopenRunId?}',mutation:true,run:args=>{if(args.length!==1)throw inputError('JSONを1つ指定してください');return direct.conversations[action](JSON.parse(args[0]));}})),
         {name:'projects leader',usage:'projects leader PROJECT_ID REVISION AGENT_ID|- (new jobs only)',mutation:true,run:args=>{if(args.length!==3)throw inputError('PROJECT_ID REVISION AGENT_ID|-');return direct.putProject({revision:Number(args[1]),leaderAgentId:args[2]==='-'?null:args[2]},args[0]);}},
+        {name:'workshops delete',usage:'workshops delete WORKSHOP_ID JSON {updatedAt} (registration only; rejects active Agent/Project references; preserves closed history and external resources)',mutation:true,run:args=>{if(args.length!==2)throw inputError('工房IDと最新updatedAtを指定してください');return direct.deleteWorkshop(args[0],JSON.parse(args[1]));}},
         {name:'workshops pattern',usage:'workshops pattern WORKSHOP_ID JSON_ARRAY_8_OR_NULL (none|line|diamond; top row left to right, then bottom)',mutation:true,run:args=>{if(args.length!==2)throw inputError('工房IDと8セルのJSON配列を指定してください');return direct.putWorkshop({iconPattern:JSON.parse(args[1])},args[0]);}},
         {name:'agents create',usage:'agents create JSON({requestId,workshopId,cwd,name,provider,location,projectId?,launchProfile?:{version:1,provider:claude,model:full-ID,effort:low|medium|high|xhigh|max}})',mutation:true,run:args=>{if(args.length!==1)throw inputError('JSONを1つ指定してください');return direct.create(JSON.parse(args[0]));}},
         ...['prepare-runtime','adopt-runtime'].map(action=>({name:'agents '+action,usage:'agents '+action+' AGENT_ID JSON '+(action==='prepare-runtime'?'{operationId,revision}':'{operationId,revision,handover,preserveClosedHistory?:true,preserveEndedHistory?:true}')+' (authorized same-Agent session preparation; preserves work; adoption requires confirmed managed-runtime stop)',mutation:true,run:args=>{if(args.length!==2)throw inputError('Agent IDとJSONを指定してください');return direct[action==='prepare-runtime'?'prepareRuntime':'adoptRuntime'](args[0],JSON.parse(args[1]));}})),
@@ -83,6 +86,7 @@ export class VillageOperations {
         {name:'reports status',usage:'reports status (village-wide; applies to new requests only)',run:args=>{if(args.length)throw inputError('引数は不要です');return direct.flow.reportStatus();}},
         {name:'reports configure',usage:'reports configure true|false (default OFF; saved settings preserved; no replay of existing requests)',mutation:true,run:args=>{if(args.length!==1)throw inputError('true/falseを指定してください');return direct.flow.configureReport(JSON.parse(args[0]));}},
         {name:'requests list',usage:'requests list [AGENT_ID]',run:args=>{if(args.length>1)throw inputError('Agent IDは1つまで');return direct.flow.list(args[0]);}},
+        ...['wait','resolveWait'].map(name=>({name:'requests '+name,usage:'requests '+name+' JSON {humanRequestId,workId,actorRunId,operationId,reason,target?,resumeOn?,checkAt?,waitId?} 共通待ち記録。確認時刻は失敗/停止の期限ではない。',mutation:true,run:args=>direct.flow[name](JSON.parse(args[0]))})),
         {name:'requests get',usage:'requests get HUMAN_REQUEST_ID',run:args=>{if(args.length!==1)throw inputError('依頼IDを指定');return direct.flow.get(args[0]);}},
         {name:'requests results',usage:'requests results HUMAN_REQUEST_ID WORK_ID',run:args=>{if(args.length!==2)throw inputError('依頼IDと作業IDを指定');return direct.flow.results(...args);}},
         {name:'requests inputs',usage:'requests inputs HUMAN_REQUEST_ID WORK_ID',run:args=>{if(args.length!==2)throw inputError('依頼IDと作業IDを指定');return direct.flow.inputs(...args);}},

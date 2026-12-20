@@ -1,6 +1,6 @@
 import {verifyLegacyWorkspacesAbsent} from './project-migration.mjs';
 import {verifyUnstartedCancellation} from './unstarted-cancellation.mjs';
-import {modelOf} from './run-lifecycle.mjs';
+import {modelOf,unconfirmed} from './run-lifecycle.mjs';
 import {projectManaged,managedProjectDeletion} from './project-workspaces.mjs';
 import {agentControls} from './agent-lifecycle.mjs';
 const fail=(message,status=409)=>{throw Object.assign(Error(message),{status});};
@@ -30,7 +30,7 @@ export async function deleteProject(d,id,input){return d.locked('projects',async
   });
  }
  await d.persist(async()=>{p.deletion.status='running';await d.save();});
- if(projectManaged(p)){const unresolved=d.data.runs.filter(r=>p.deletion.members.some(m=>m.id===r.agentId)&&(modelOf(r).state.outcome==='unconfirmed'||modelOf(r).state.kind==='sent'));if(unresolved.length){p.deletion.status='partial';p.deletion.workspaceError='未確認実行が残っています。停止前に照合してください: '+unresolved.map(r=>r.id).join(', ');await d.save();return structuredClone(p.deletion);}}
+ if(projectManaged(p)){const unresolved=d.data.runs.filter(r=>p.deletion.members.some(m=>m.id===r.agentId)&&(unconfirmed(r)||modelOf(r).state.kind==='sent'));if(unresolved.length){p.deletion.status='partial';p.deletion.workspaceError='未確認実行が残っています。停止前に照合してください: '+unresolved.map(r=>r.id).join(', ');await d.save();return structuredClone(p.deletion);}}
  if(projectManaged(p)){try{await managedProjectDeletion(d,p,'fence');}catch(e){p.deletion.status='partial';p.deletion.workspaceError=e.message;await d.save();return structuredClone(p.deletion);}}
  for(const member of p.deletion.members){
   const a=d.agent(member.id);let error=null;

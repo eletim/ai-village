@@ -35,6 +35,6 @@ export function observeRun(r,observation,snapshot){
  if(['completed','failed','interrupted'].includes(observation.state))changeRun(r,{type:'terminal',actor:'program',at:Date.now(),sessionId:observation.sessionId,turnId:observation.turnId,outcome:observation.state==='completed'?'normal':observation.state,...(observation.errorCode?{errorCode:observation.errorCode}:{})});
 }
 export const tracking=r=>['sent','running'].includes(modelOf(r).state.kind)&&!modelOf(r).supersededBy;
-export const unconfirmed=r=>r.runModel?.state.kind==='ended'&&r.runModel.state.outcome==='unconfirmed';
+export const unconfirmed=r=>r.runModel?.state.kind==='unconfirmed'||r.runModel?.state.kind==='ended'&&r.runModel.state.outcome==='unconfirmed';
 
 export function initializePurposeContinuation(r,previous,actor='agent'){const result=continuePurposeRun(modelOf(previous),r.id,actor);if(!result.ok)throw Error(result.reason);return commit(r,result.value);}

@@ -34,7 +34,7 @@ export async function selfResume(flow,x){return flow.d.locked('request-graph',()
  const receipt=structuredClone(s);q.requestGraph.operations.push({id:x.operationId,payload,receipt});q.revision++;await flow.d.save();return receipt;
 }));}
 export function fireSelfResume(flow,q,w,version){
- const s=w.selfResume,c=s?.current;if(!s||s.version!==version||c?.status!=='scheduled'||w.state.kind!=='active')return;
+ const s=w.selfResume,c=s?.current;if(!s||s.version!==version||c?.status!=='scheduled'||!['active','waiting','review'].includes(w.state.kind))return;
  c.status='delivered';s.version++;s.history.push({kind:'delivered',version:s.version,reservation:{...c}});
  applyGraph(flow.d.data,q,{type:'supplement',actor:'program',requestId:w.id,input:{id:c.id,kind:'supplement',text:'自分で予約した確認の時刻になりました。これは人間からの追加指示や期限延長ではありません。\n'+JSON.stringify({reservationId:c.id,scheduledAt:c.at,createdByRunId:c.actorRunId,text:c.text}),createdAt:new Date(flow.reporting.clock()).toISOString(),attempts:[]}});
 }

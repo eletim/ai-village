@@ -1,3 +1,4 @@
+import {unconfirmed as unresolvedRun} from './run-lifecycle.mjs';
 import {createHash} from 'node:crypto';
 import {agentControls} from './agent-lifecycle.mjs';
 import {applyGraph,validateGraph} from './unified-requests.mjs';
@@ -15,10 +16,10 @@ export function secretaryHandoverPlan(d,id,targetId){
  // recorded as part of this secretary's responsibility; unrelated records are ignored.
  const related=q=>q.originAgentId===id||q.finalAgentId===id||conversationIds.has(q.conversationId)||recordedNodes(q).some(n=>n?.assignee===id)||runs.some(r=>r.humanRequestId===q.id);
  const quarantined=d.data.requests.filter(q=>q.integrity&&related(q)).map(q=>({humanRequestId:q.id,reasons:structuredClone(q.integrity.reasons||[])}));
- const works=d.data.requests.filter(q=>!q.integrity).flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id&&['active','submitted'].includes(w.state.kind)).map(w=>({humanRequestId:q.id,workId:w.id,revision:q.revision,currentRunId:w.currentRunId})));
+ const works=d.data.requests.filter(q=>!q.integrity).flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id&&['active','waiting','review','submitted'].includes(w.state.kind)).map(w=>({humanRequestId:q.id,workId:w.id,revision:q.revision,currentRunId:w.currentRunId})));
  const tracked=runs.filter(r=>['sent','running'].includes(r.runModel.state.kind)).map(r=>r.id);
  const unsent=runs.filter(r=>r.runModel.state.kind==='queued'&&!r.dispatchAttemptedAt&&!r.inputId&&!r.sessionId&&!r.runModel.facts.length).map(r=>r.id);
- const unconfirmed=runs.filter(r=>r.runModel.state.kind==='ended'&&r.runModel.state.outcome==='unconfirmed').map(r=>({runId:r.id,conversationId:r.conversationId,deliveryId:r.conversationSource?.deliveryId||null,reason:r.runModel.state.reason||r.error||null}));
+ const unconfirmed=runs.filter(unresolvedRun).map(r=>({runId:r.id,conversationId:r.conversationId,deliveryId:r.conversationSource?.deliveryId||null,reason:r.runModel.state.reason||r.error||null}));
  const stopped=agentControls(a).state==='terminated'&&a.processVerification?.remainingOwned===0;
  const diagnostics=d.data.requests.filter(q=>!q.integrity&&conversationIds.has(q.conversationId)).flatMap(q=>q.requestGraph.nodes.filter(w=>w.metadata?.diagnosticPurpose&&w.state.kind==='active').map(w=>({humanRequestId:q.id,workId:w.id,valid:diagnosticAuthority(d,q,w,w.selfResume?.diagnostics?.binding),reservation:w.selfResume?.current?.status||null})));
  // Derived explanation only. The exact plan and existing receipt remain authoritative.

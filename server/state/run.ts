@@ -4,10 +4,11 @@ export type Outcome = 'normal' | 'failed' | 'interrupted' | 'unconfirmed';
 export type RunState = { kind:'queued' } | { kind:'sent'; sessionId:string|null; sentAt:number }
  | { kind:'running'; sessionId:string; turnId:string; inputId:string }
  | { kind:'ended'; outcome:Outcome; reason:string; errorCode?:string }
+ | { kind:'unconfirmed';reason:string }
  | { kind:'cancelled' };
 export type Fact = Readonly<{ type:string; at:number; operationId?:string; sessionId?:string; turnId?:string; inputId?:string; outcome?:Outcome; errorCode?:string }>;
 export type Run = Readonly<{
- id:string; requestId:string; parentRunId:string|null; retryOf:string|null; phase:'work'|'report'|'result'|'conversation'; resultOf:string|null; recipientRunId:string|null;
+ stateContract?:6; id:string; requestId:string; parentRunId:string|null; retryOf:string|null; phase:'work'|'report'|'result'|'conversation'; resultOf:string|null; recipientRunId:string|null;
  responseMode?:'ordinary-worker'|'ordinary-coordinator'|'ordinary-secretary'; createdBy?:Actor; supersededBy?:string; state:RunState; facts:readonly Fact[]; decisions:readonly {actor:Actor; reason:string}[];
  retryBudget:Readonly<{count:number; firstFailureAt:number|null}>;
 }>;
@@ -45,9 +46,26 @@ export function resumeRun(previous:Run,id:string):Result<Run> {
 }
 export function transitionRun(r:Run,e:RunEvent):Result<Run> {
  if (!(runAuthorities[e.type] as readonly string[]).includes(e.actor)) return reject('actor-forbidden');
+ if(r.stateContract===6&&r.state.kind==='unconfirmed'){
+  const input=[...r.facts].reverse().find(f=>f.type==='input');
+  if(e.type==='reconcile-observation'){
+   if(!input||!e.operationId||input.sessionId!==e.sessionId||input.turnId!==e.turnId||input.inputId!==e.inputId)return reject('correction-requires-owned-input');
+   return accept({...r,state:{kind:'running',sessionId:e.sessionId,turnId:e.turnId,inputId:e.inputId},facts:[...r.facts,{type:e.type,at:e.at,operationId:e.operationId,sessionId:e.sessionId,turnId:e.turnId,inputId:e.inputId}]});
+  }
+  if(e.type==='input'){
+   const dispatch=[...r.facts].reverse().find(f=>f.type==='dispatch');
+   if(input||!dispatch||e.competing||e.matchedRunId!==r.id||!e.sessionId||!e.turnId||!e.inputId||dispatch.sessionId&&dispatch.sessionId!==e.sessionId)return reject('correction-requires-matched-input');
+   return accept({...r,state:{kind:'running',sessionId:e.sessionId,turnId:e.turnId,inputId:e.inputId},facts:[...r.facts,{type:'input',at:e.at,sessionId:e.sessionId,turnId:e.turnId,inputId:e.inputId}]});
+  }
+  if(e.type==='terminal'){
+   if(!input||r.facts.some(f=>f.type==='input-conflict')||input.sessionId!==e.sessionId||input.turnId!==e.turnId)return reject('correction-requires-owned-terminal');
+   return accept({...r,state:{kind:'ended',outcome:e.outcome,reason:'native-terminal'},facts:[...r.facts,{type:'terminal',at:e.at,sessionId:e.sessionId,turnId:e.turnId,outcome:e.outcome}]});
+  }
+  return reject('unconfirmed-requires-evidence');
+ }
  if(e.type==='reconcile-observation'){
   const input=[...r.facts].reverse().find(f=>f.type==='input');
-  if(r.state.kind!=='ended'||r.state.outcome!=='unconfirmed'||r.state.reason!=='session-changed'||r.facts.at(-1)?.type!=='lost'||!input||input.sessionId!==e.sessionId||input.turnId!==e.turnId||input.inputId!==e.inputId||!e.operationId||r.phase!=='work')return reject('not-reconcilable-observation');
+  if(r.stateContract===6||r.state.kind!=='ended'||r.state.outcome!=='unconfirmed'||r.state.reason!=='session-changed'||r.facts.at(-1)?.type!=='lost'||!input||input.sessionId!==e.sessionId||input.turnId!==e.turnId||input.inputId!==e.inputId||!e.operationId||r.phase!=='work')return reject('not-reconcilable-observation');
   return accept({...r,state:{kind:'running',sessionId:e.sessionId,turnId:e.turnId,inputId:e.inputId},facts:[...r.facts,{type:e.type,at:e.at,operationId:e.operationId,sessionId:e.sessionId,turnId:e.turnId,inputId:e.inputId}]});
  }
  if (isTerminal(r)) return reject('run-terminal');
@@ -73,9 +91,9 @@ export function transitionRun(r:Run,e:RunEvent):Result<Run> {
    return value;
   }
   case 'lost': return r.state.kind==='sent'||r.state.kind==='running'
-   ? record({kind:'ended',outcome:'unconfirmed',reason:e.reason}) : reject('not-dispatched');
+   ? record(r.stateContract===6?{kind:'unconfirmed',reason:e.reason}:{kind:'ended',outcome:'unconfirmed',reason:e.reason}) : reject('not-dispatched');
   case 'prelaunch-rejected': return r.state.kind==='sent'&&e.operationId===r.id&&!r.facts.some(f=>f.type==='input')?record({kind:'ended',outcome:'failed',reason:'prelaunch-rejected'}):reject('not-unaccepted-launch');
-  case 'dispatch-blocked': return r.state.kind==='queued'?record({kind:'ended',outcome:e.reason==='dispatch-boundary-changed'?'interrupted':'unconfirmed',reason:e.reason}):reject('already-dispatched');
+  case 'dispatch-blocked': return r.state.kind==='queued'?record({kind:'ended',outcome:r.stateContract===6?'failed':e.reason==='dispatch-boundary-changed'?'interrupted':'unconfirmed',reason:e.reason}):reject('already-dispatched');
   case 'supersede': return r.state.kind==='running'&&!r.supersededBy&&e.successorId?accept({...r,supersededBy:e.successorId}):reject('not-running-owner');
   case 'restore': {
    if(r.state.kind!=='running'||r.supersededBy!==e.successorId)return reject('not-superseded-owner');
@@ -88,7 +106,7 @@ export function transitionRun(r:Run,e:RunEvent):Result<Run> {
   case 'cancel-report-reservation': return r.state.kind==='queued'&&r.phase==='report'?accept({...r,state:{kind:'cancelled'},decisions:[...r.decisions,{actor:'program',reason:'report-superseded-before-dispatch'}]}):reject('not-cancellable-report');
   case 'cancel': return r.state.kind==='queued' ? accept({...r,state:{kind:'cancelled'},decisions:[...r.decisions,{actor:'human',reason:'cancel-before-send'}]}) : reject('already-dispatched');
   case 'close-tracking': return r.state.kind==='sent'||r.state.kind==='running'
-   ? accept({...r,state:{kind:'ended',outcome:'unconfirmed',reason:'human-closed-tracking'},decisions:[...r.decisions,{actor:'human',reason:e.reason}]}) : reject('use-cancel-before-send');
+   ? accept({...r,state:r.stateContract===6?{kind:'unconfirmed',reason:'human-closed-tracking'}:{kind:'ended',outcome:'unconfirmed',reason:'human-closed-tracking'},decisions:[...r.decisions,{actor:'human',reason:e.reason}]}) : reject('use-cancel-before-send');
   default:return unreachable(e);
  }
 }

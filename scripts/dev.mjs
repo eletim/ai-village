@@ -120,6 +120,8 @@ const handleRequest = async (req, res) => {
         if(req.method==='PUT' && pathname==='/api/direct/terminal-links')return json(res,200,await direct.setTerminalLinks(input));
         if(req.method==='POST' && pathname==='/api/direct/workshops')return json(res,201,await direct.putWorkshop(input));
         const workshop=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})$/);
+        const workshopDelete=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})\/delete$/);
+        if(req.method==='POST'&&workshopDelete)return operationJSON(res,200,'workshops delete',await direct.deleteWorkshop(workshopDelete[1],input));
         if(req.method==='PUT' && workshop)return json(res,200,await direct.putWorkshop(input,workshop[1]));
         if(req.method==='POST' && pathname==='/api/direct/reorder')return json(res,200,await direct.reorder(input));
         if(req.method==='POST' && pathname==='/api/direct/projects')return operationJSON(res,201,'projects create',await direct.putProject({...input,workspaceMode:input.workspaceMode??'project'}));

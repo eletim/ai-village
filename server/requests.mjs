@@ -1,3 +1,4 @@
+import {scopeOpen} from './state/work-contract.ts';
 import {ordinaryReplyDeliverable} from './reply-wait.mjs';
 import {ownsResponse} from './run-lifecycle.mjs';
 import {isDiagnosticRun} from './self-check-reservation.mjs';
@@ -30,8 +31,8 @@ const operation=id=>{if(typeof id!=='string'||!/^[\w-]{8,100}$/.test(id))fail('o
 const instruction=text=>{if(typeof text!=='string'||!text.trim()||text.length>16000)fail('指示を1〜16000文字で指定してください',400);return text;};
 const runKey=(root,op)=>'flow-'+createHash('sha256').update(root+':'+op).digest('hex');
 export class RequestFlow {
- constructor(direct){this.d=direct;this.protocol=1;this.dispatching=new Map();this.reporting=new RequestReports(this);
-  for(const name of ['reconcileObservation','selfResume','report','deadline','humanDeadline','plan','launch','assignPlan','discard','humanCompose','amend','supplement','delegate','respond','finish','complete','continue','continueChild','cancelQueued','cancel','withdrawChild']){
+ constructor(direct){this.d=direct;this.protocol=1;this.workContract=6;this.dispatching=new Map();this.reporting=new RequestReports(this);
+  for(const name of ['wait','resolveWait','reconcileObservation','selfResume','report','deadline','humanDeadline','plan','launch','assignPlan','discard','humanCompose','amend','supplement','delegate','respond','finish','complete','continue','continueChild','cancelQueued','cancel','withdrawChild']){
    const command=this[name].bind(this);
    this[name]=(x,...args)=>this.d.units.run(x.humanRequestId,async()=>{const actor=this.run(x.actorRunId||x.runId);if(isDiagnosticRun(this.d,actor)&&(!['report','selfResume','respond','finish'].includes(name)||(x.results?.length>0)))fail('診断入力では読取・報告・待機だけが許可されています');return command(x,...args);}).catch(error=>{throw operationGuidance(error,name);});
   }
@@ -64,7 +65,7 @@ export class RequestFlow {
  results(id,workId){const q=this.root(id);this.work(q,workId);return structuredClone(resultEntries(this.d.data,q).filter(e=>e.parentWorkId===workId).map(e=>({...e,output:this.run(e.resultRunId)?.output||'',error:this.run(e.resultRunId)?.error||null})));}
  createWork(q,{assignee,parentId=null,createdBy='human',metadata={},recipient,requester},text,op,origin){
   const w=newNode(q,{id:randomUUID(),assignee,parentId,createdBy,metadata});
-  if(this.d.agent(assignee)?.inputEnvelope?.contract===5&&!metadata.diagnosticPurpose&&!rootNode(q)?.metadata.diagnosticPurpose)w.replyContract=5;
+  if(q.workContract!==6&&this.d.agent(assignee)?.inputEnvelope?.contract===5&&!metadata.diagnosticPurpose&&!rootNode(q)?.metadata.diagnosticPurpose)w.replyContract=5;
   if(!parentId){q.rootWorkId=w.id;q.requestGraph.rootId=w.id;}
   if(recipient)w.recipient=recipient;if(requester)w.requester=requester;
   const r=this.enqueue(q,w,text,op,origin);
@@ -78,6 +79,7 @@ export class RequestFlow {
 
   else initializeRun(r,{actor:r.phase==='report'||origin==='result'?'program':origin==='delegation'||origin==='agent'?'agent':'human',parentRunId:w.parentId?this.work(q,w.parentId).currentRunId:null,resultOf:extra.resultId||null,recipientRunId:previous?.id||null});
   if(previous&&previous.workId===w.id&&(r.phase!=='report'||extra.purposeContinuation)&&!r.runModel.retryOf)r.runModel={...r.runModel,retryOf:previous.id};
+  if(w.replyContract===6)r.runModel={...r.runModel,stateContract:6};
   this.d.data.runs.push(r);
   if(w.inbox&&['human','agent','delegation'].includes(origin)&&!w.inbox.length)w.inbox.push({id:randomUUID(),kind:'request',text,createdAt:r.createdAt,attempts:[r.id]});
   if(!node(q.requestGraph,w.id)){w.runIds.push(r.id);w.currentRunId=r.id;w.runAgents[r.id]=w.assignee;applyGraph(this.d.data,q,{type:'add',actor:w.createdBy||(w.parentId?'agent':'human'),request:w});}
@@ -85,8 +87,9 @@ export class RequestFlow {
   if(w.inbox&&['retry','continuation'].includes(origin)){for(const i of w.inbox.filter(i=>!i.handledBy&&!i.retiredBy))i.attempts.push(r.id);}
   return r;
  }
- coordinator(r){if(r.responseMode)return r.responseMode==='ordinary-coordinator';const q=this.d.data.requests.find(q=>q.id===r.humanRequestId),w=q?.requestGraph.nodes.find(w=>w.id===r.workId);return !!w&&w.replyContract===5&&r.phase!=='report'&&!isDiagnosticRun(this.d,r)&&!this.ordinaryWorker(r);}
+ coordinator(r){if(r.responseMode)return r.responseMode==='ordinary-coordinator';const q=this.d.data.requests.find(q=>q.id===r.humanRequestId),w=q?.requestGraph.nodes.find(w=>w.id===r.workId);return !!w&&[5,6].includes(w.replyContract)&&r.phase!=='report'&&!isDiagnosticRun(this.d,r)&&(w.replyContract===6||!this.ordinaryWorker(r));}
  ordinaryWorker(r,a=this.d.agent(r.agentId)){
+  if(r.humanRequestId&&this.work(this.root(r.humanRequestId),r.workId).replyContract===6)return false;
   if(a.runtimeMigrations?.length||a.inputEnvelope?.mode!=='startup-v2'||![4,5].includes(a.inputEnvelope.contract)||a.location!=='workshop'||r.phase==='report'||r.conversationId||!r.humanRequestId||isDiagnosticRun(this.d,r))return false;
   const q=this.root(r.humanRequestId),w=this.work(q,r.workId),parent=q.requestGraph.nodes.find(n=>n.id===w.parentId);
   return q.inputProtocol===1&&!!parent&&w.assignee===a.id&&w.runAgents[r.id]===a.id&&!q.requestGraph.nodes.some(n=>n.parentId===w.id)&&!this.d.data.projects.some(p=>!p.deletedAt&&p.leaderAgentId===a.id);
@@ -97,7 +100,8 @@ export class RequestFlow {
   if(inputs.some(i=>i.textSourceUnavailable))throw Error('入力全文を取得できません');
   const children=q.requestGraph.nodes.filter(n=>n.parentId===w.id).map(n=>({work:n.id,agent:n.assignee,state:n.state}));
   const workers=this.d.data.agents.filter(x=>x.projectId===a.projectId&&x.location==='workshop'&&x.id!==a.id&&!x.deletedAt).map(x=>({id:x.id,name:x.name}));
-  return ['リーダーとして成果を独立確認し、必要なら同じ子へ追加指示してください。採用申告/入力ID列挙/respondは不要。待つ時は普通に返答。担当範囲の作業・待機がなくなった時だけ village finish --run '+r.id+' で提出し普通に返答。正常終了や提出を目的達成と断定しない。',
+  return [w.replyContract===6?'新しい仕事契約6です。正常応答と未処理入力・子結果・待ち・不明がないことを基盤が照合して自動完了します。finish/respond/採用は不要で使えません。待つ場合は理由・対象・再開契機・確認時刻を requests wait で保存してください。子仕事/正式質問/予約の待ちは基盤が記録します。完了は品質や目的達成の認定ではありません。':'リーダーとして成果を独立確認し、必要なら同じ子へ追加指示してください。採用申告/入力ID列挙/respondは不要。待つ時は普通に返答。担当範囲の作業・待機がなくなった時だけ village finish --run '+r.id+' で提出し普通に返答。finishは村内の提出記録であり、読取限定の仕事でも担当範囲終了時に使います。外部業務操作の追加許可ではありません。正常終了や提出を目的達成と断定しない。',
+   w.replyContract===6?'共通待ち: village requests wait JSON {humanRequestId:'+q.id+',workId:'+w.id+',actorRunId:'+r.id+',operationId:一意ID,reason:理由,target:対象,resumeOn:再開契機,checkAt:ISO確認時刻}。解消は requests resolveWait JSON {humanRequestId,workId,actorRunId,operationId,waitId,reason}。記録一覧は requests get '+q.id+'。':'' ,
    '操作: village order --run '+r.id+' --assignee AGENT "依頼" / village followup --run '+r.id+' [子work] "追加指示" / village ask --run '+r.id+' "質問" / village status --run '+r.id,
    guide?.available?'Project方針（追加許可ではありません）:\n'+guide.content:'',
    '元依頼:\n'+(w.metadata.instruction||q.instruction),'担当候補と既存の子（新しい許可ではありません）:\n'+JSON.stringify({workers,children}),
@@ -150,7 +154,7 @@ export class RequestFlow {
    if(q){if(JSON.stringify(q.initialDeadlines||{completionAt:null,reportAt:null})!==JSON.stringify({completionAt:deadline(input.completionAt),reportAt:deadline(input.reportAt)})||q.originAgentId!==agentId||q.instruction!==input.instruction||!sameTravelContexts(q.travelContexts,travelContexts)||JSON.stringify((q.attachments||[]).map(a=>a.id))!==JSON.stringify(attachments.map(a=>a.id)))fail('requestIdの再利用です');return this.run(q.initialRunId);}
    const a=this.d.writableAgent(this.d.agent(agentId));if(!a.tabId||['terminated','stopping'].includes(agentControls(a).state))fail('Agentは送信可能ではありません');
    const r=await this.d.persist(async()=>{
-   q={commonRequests:true,inputProtocol:this.protocol,projectId:a.projectId||null,reportMode:this.reportStatus().enabled,id:randomUUID(),clientRequestId:input.requestId,instruction:input.instruction,travelContexts,attachments,originAgentId:agentId,finalAgentId:agentId,initialDeadlines:{completionAt:deadline(input.completionAt),reportAt:deadline(input.reportAt)},revision:0,createdAt:now(),requestGraph:{version:3,nodes:[],operations:[]}};
+   q={workContract:a.inputEnvelope?.contract===5?this.workContract:5,commonRequests:true,inputProtocol:this.protocol,projectId:a.projectId||null,reportMode:this.reportStatus().enabled,id:randomUUID(),clientRequestId:input.requestId,instruction:input.instruction,travelContexts,attachments,originAgentId:agentId,finalAgentId:agentId,initialDeadlines:{completionAt:deadline(input.completionAt),reportAt:deadline(input.reportAt)},revision:0,createdAt:now(),requestGraph:{version:3,nodes:[],operations:[]}};
    this.requests.push(q);
    const {run:r}=this.createWork(q,{assignee:agentId,metadata:{reporting:initialDeadlines(input)}},input.instruction,'human',originKind);r.requestId=input.requestId;q.initialRunId=r.id;
    await this.d.save();return r;
@@ -164,6 +168,15 @@ export class RequestFlow {
   try{await this.d.attemptRun(r);}catch(error){if(!error.persistenceFailure)throw error;}
   return r;
  }
+ async wait(x){return this.waitCommand(x,false);}
+ async resolveWait(x){return this.waitCommand(x,true);}
+ async waitCommand(x,resolve){return this.d.locked('request-graph',()=>this.d.persist(async()=>{
+  operation(x.operationId);const q=this.root(x.humanRequestId),w=this.work(q,x.workId),payload=JSON.stringify({action:resolve?'resolve-wait':'wait',input:x}),old=q.requestGraph.operations.find(o=>o.id===x.operationId);
+  if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}
+  await this.actor(q,w,x.actorRunId);const at=Date.now();
+  applyGraph(this.d.data,q,resolve?{type:'resolve-wait',actor:'agent',requestId:w.id,runId:x.actorRunId,waitId:x.waitId,reason:x.reason,at}:{type:'wait',actor:'agent',requestId:w.id,runId:x.actorRunId,wait:{id:x.operationId,reason:x.reason,target:x.target,resumeOn:x.resumeOn,createdAt:at,checkAt:Date.parse(x.checkAt),source:'agent'}});
+  const receipt={workId:w.id,state:w.state,waits:w.waits};q.requestGraph.operations.push({id:x.operationId,payload,receipt});q.revision++;await this.d.save();return structuredClone(receipt);
+ }));}
  reconcileObservation(x){return reconcileObservation(this,x);}
  selfResume(x){return selfResume(this,x);}
  report(x){return this.reporting.report(x);}
@@ -186,8 +199,17 @@ export class RequestFlow {
   const q=this.root(x.humanRequestId),w=this.work(q,x.workId);
   const payload=JSON.stringify({type:'supplement',requestId:w.id,text:x.instruction,attachments,travelContexts,actorRunId:x.actorRunId||null});
   const old=q.requestGraph.operations.find(o=>o.id===x.operationId);
-  if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(w.inbox?.find(i=>i.id===old.inputId));}
-  this.active(q);if(!['active','submitted'].includes(w.state.kind))fail('終了済みの依頼には新しい依頼を作成してください');
+  if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt||w.inbox?.find(i=>i.id===old.inputId));}
+  if(w.replyContract===6&&w.state.kind==='completed'){
+   if(x.actorRunId){const actor=this.run(x.actorRunId),parent=actor&&this.work(q,actor.workId);if(!parent||w.parentId!==parent.id)fail('直接の子依頼にだけ追加できます');await this.actor(q,parent,actor.id);}
+   const reference={requestId:q.id,workId:w.id,resultId:w.resultDelivery?.resultId||null,authorizationInherited:false};
+   let target=q,parentId=w.parentId;
+   if(!parentId){target={workContract:6,commonRequests:true,inputProtocol:1,projectId:q.projectId,reportMode:false,id:randomUUID(),clientRequestId:'after-completion:'+x.operationId,instruction:x.instruction,travelContexts,attachments,originAgentId:w.assignee,finalAgentId:w.assignee,revision:0,createdAt:now(),reference,requestGraph:{version:3,nodes:[],operations:[]}};this.requests.push(target);}
+   const created=this.createWork(target,{assignee:w.assignee,parentId,createdBy:x.actorRunId?'agent':'human',metadata:{instruction:x.instruction,reference}},x.instruction,x.operationId,x.actorRunId?'delegation':'human');
+   if(!parentId)target.initialRunId=created.run.id;
+   const receipt={humanRequestId:target.id,workId:created.work.id,runId:created.run.id,reference};q.requestGraph.operations.push({id:x.operationId,payload,receipt});q.revision++;if(target!==q)target.revision++;await this.d.save();return structuredClone(receipt);
+  }
+  this.active(q);if(!['active','waiting','review','submitted'].includes(w.state.kind))fail('終了済みの依頼には新しい依頼を作成してください');
   if(x.actorRunId){const r=this.run(x.actorRunId),parent=r&&this.work(q,r.workId);if(!parent||w.parentId!==parent.id)fail('直接の子依頼にだけ補足できます');await this.actor(q,parent,r.id);}
   const input={id:randomUUID(),kind:'supplement',operationId:x.operationId,text:x.instruction,attachments,travelContexts,createdAt:now(),attempts:[]};
   const source=!w.parentId&&q.report?.sourceRunId;
@@ -275,7 +297,7 @@ export class RequestFlow {
   const key=runKey(q.id,(runState(target)==='completed'?'resume:':'retry:')+x.operationId),old=this.d.data.runs.find(r=>r.requestId===key);
   if(old){if(old.purposeContinuation?.payload!==payload)fail('operationIdの再利用です');return structuredClone(old);}
   this.active(q);this.version(q,x.revision);
-  if(q.report||!(['active','submitted'].includes(w.state.kind)||w.state.kind==='completed'&&w.state.by==='agent')||w.replacementId)fail('継続可能な子依頼ではありません');
+  if(q.report||!(['active','submitted',...(w.replyContract===6?['waiting','review']:[])].includes(w.state.kind)||w.state.kind==='completed'&&w.state.by==='agent')||w.replacementId)fail('継続可能な子依頼ではありません');
   const last=this.run(w.currentRunId);
   if(!last||last.id!==x.targetRunId)fail('対象の最新runをrequests getで確認してください');
   if(last.runModel.state.kind!=='ended'||!['normal','failed','interrupted'].includes(last.runModel.state.outcome)||!last.runModel.facts.some(f=>f.type==='terminal')||last.runModel.supersededBy)fail('実行の終了が確認できません。実行中・受付不明は再送しません');
@@ -375,7 +397,7 @@ export class RequestFlow {
   const q=this.root(x.humanRequestId);if(q.integrity)fail('依頼の参照不整合を修復してください');if(requestStatus(q)==='cancelled')return this.get(q.id);
   this.version(q,x.revision);if(requestStatus(q)==='completed')fail('完了した依頼はキャンセルできません');
   this.withdrawLocked(q,this.work(q,q.rootWorkId),{actor:'human',reason:x.reason||'人間が取り下げ'});q.cancelledAt=now();q.revision++;
-  for(const r of this.d.data.runs.filter(r=>r.humanRequestId===q.id&&['sent','running'].includes(r.runModel?.state.kind)))changeRun(r,{type:'close-tracking',actor:'human',reason:'request-cancelled'});
+  for(const r of this.d.data.runs.filter(r=>q.workContract!==6&&r.humanRequestId===q.id&&['sent','running'].includes(r.runModel?.state.kind)))changeRun(r,{type:'close-tracking',actor:'human',reason:'request-cancelled'});
   await this.d.save();return this.get(q.id);
  }));}
  async settle(requests=this.requests){return this.d.persist(()=>this.settleChanges(requests));}
@@ -405,6 +427,7 @@ export class RequestFlow {
      const parent=this.work(q,e.parentWorkId);if(!parent.inbox||parent.inbox.some(i=>i.result?.resultId===e.id))continue;
      parent.inbox.push({id:randomUUID(),kind:'result',text:(this.run(e.resultRunId)?.output||this.run(e.resultRunId)?.error||'出力なし').slice(0,8000),createdAt:now(),attempts:[],result:this.resultReference(e)});
     }
+    observeRequest(this.d.data,q);
     for(const step of steps(this.d.data,q)){
      const child=step.type==='deliver-result'?this.run(step.childRunId):null;
      const target=child?this.work(q,this.work(q,child.workId).parentId):this.work(q,q.rootWorkId);

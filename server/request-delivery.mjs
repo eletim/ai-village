@@ -6,8 +6,10 @@ import {runState} from './run-lifecycle.mjs';
 // report generation never replaces the work result or its current execution.
 export async function settleHumanDelivery(flow,q){
  const w=rootNode(q),s=latest(w);
- if(w.recipient?.kind!=='human'||w.state.kind!=='submitted'||!s)return;
- if(q.reportMode){
+ if(w.recipient?.kind!=='human'||!(w.state.kind==='submitted'||w.replyContract===6&&w.state.kind==='completed'&&w.resultDelivery?.status==='pending')||!s)return;
+ // Contract 6 already saved the final native result atomically. The legacy
+ // synthetic report run must not reopen or re-execute a completed scope.
+ if(q.reportMode&&w.replyContract!==6){
   if(!q.report){
    if(!flow.d.data.agents.some(a=>a.id===w.assignee))return;
    q.report=transitionReportDelivery(q.report,{type:'prepare',sourceRunId:s.runId,at:new Date().toISOString()});

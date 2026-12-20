@@ -213,3 +213,6 @@ footer{font-variant-numeric:tabular-nums}
 .dot[data-icon-activity=running]{animation:sidebar-working 2.4s ease-in-out infinite}
 .dot[data-icon-activity=ongoing],.dot[data-icon-activity=idle]{animation:none}
 @media(prefers-reduced-motion:reduce){.dot[data-icon-activity=running]{animation:none}}
+
+.danger-zone{margin-top:2rem;padding-top:1rem;border-top:2px solid var(--border)}
+#operation-status:not(:empty){padding:.75rem;border:1px solid var(--border);border-radius:.5rem}
