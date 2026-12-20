@@ -1,3 +1,4 @@
+import {correctContractEvidence} from './request-evidence-correction.mjs';
 import {createHash} from 'node:crypto';
 import {correlate} from './runtime-events.mjs';
 import {verifyInstructionsScript} from './input-envelope.mjs';
@@ -8,6 +9,7 @@ const fail=message=>{throw Object.assign(Error(message),{status:409});};
 // inferred success. Remote evidence is read before the atomic model correction.
 export async function reconcileObservation(flow,x){
  if(typeof x.operationId!=='string'||!/^[\w-]{8,100}$/.test(x.operationId)||!x.actorRunId||Object.keys(x).some(k=>!['humanRequestId','workId','actorRunId','operationId'].includes(k)))fail('明示した自runの照合引数が必要です');
+ if(flow.work(flow.root(x.humanRequestId),x.workId).replyContract===6)return correctContractEvidence(flow,x);
  const d=flow.d;
  return d.locked('request-graph',async()=>{
   const q=flow.root(x.humanRequestId),w=flow.work(q,x.workId),r=flow.run(x.actorRunId);

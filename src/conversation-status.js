@@ -8,12 +8,12 @@ export function recoveryExplanationHTML(e){
 
 function jobHTML(j,details=false){
  const stopped=['blocked','attention','delivery-failed','unknown','quarantined'].includes(j.code);
- return '<div class="answer-job" data-answer-job="'+esc(j.id)+'"><strong>'+esc(j.code==='evaluating'?j.label:labels[j.code]||j.label)+'</strong>'+(details?'<span class="answer-job-title">'+esc(j.instruction)+'</span>':'')+(j.assigneeName||j.leaderName?'<span class="answer-job-assignee">担当: '+esc(j.assigneeName||j.leaderName)+'</span>':'')+
+ return '<div class="answer-job" data-answer-job="'+esc(j.id)+'"><strong>'+esc(j.contract===6||j.code==='evaluating'?j.label:labels[j.code]||j.label)+'</strong>'+(details?'<span class="answer-job-title">'+esc(j.instruction)+'</span>':'')+(j.assigneeName||j.leaderName?'<span class="answer-job-assignee">担当: '+esc(j.assigneeName||j.leaderName)+'</span>':'')+
  (j.questionText?'<p class="answer-question"><strong>確認事項</strong><br>'+esc(j.questionText)+'</p>':'')+
- (j.code==='reported-unsubmitted'?'<p>'+esc(j.reason)+'</p><p>'+esc(j.next)+'</p>':j.explanation?recoveryExplanationHTML(j.explanation):(stopped?'<p>'+esc(j.reason||j.label)+'</p><p>'+esc(j.next)+'</p>':''))+'</div>';
+ (j.contract===6||j.code==='reported-unsubmitted'?'<p>'+esc(j.reason)+'</p><p>'+esc(j.next)+'</p>':j.explanation?recoveryExplanationHTML(j.explanation):(stopped?'<p>'+esc(j.reason||j.label)+'</p><p>'+esc(j.next)+'</p>':''))+'</div>';
 }
 export function answerJobsHTML(r){
- const jobs=(r.answerJobs||[]).filter(j=>!['completed','human-closed','withdrawn','legacy-unrecorded'].includes(j.code));
+ const jobs=(r.answerJobs||[]).filter(j=>j.contract===6||!['completed','human-closed','withdrawn','legacy-unrecorded'].includes(j.code));
  return jobs.length?'<section class="answer-jobs" aria-label="この回答に関係する依頼">'+jobs.map(j=>jobHTML(j)).join('')+'</section>':'';
 }
 export function conversationWorkHTML(a){
