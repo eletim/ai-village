@@ -368,6 +368,8 @@ export class Conversations {
   e.runId=r.id;c.deliveries.push(e);
  }
  settle(q){
+  // Reset withdrawals are operator-visible history, not automatic successor work.
+  if(q.runtimeReset)return false;
   const c=this.record(q.conversationId),w=rootNode(q),s=latest(w),before=c.deliveries.length;
   if(w.state.kind==='completed'&&w.state.by==='human'||w.state.kind==='withdrawn'&&w.decisions.at(-1)?.actor==='human')this.deliver(c,q,'human-closure:'+q.id,'important-change',{state:w.state,text:'人間が仕事の状態を変更しました。成果採用や外部効果の完了を推定せず、既存記録を確認してください。'});
   for(const e of w.metadata.reporting?.reports||[])if(['question','extension'].includes(e.kind))this.deliver(c,q,'report:'+e.id,e.kind,e);
@@ -404,7 +406,7 @@ export class Conversations {
   return this.d.locked('request-graph',()=>this.d.persist(async()=>{
    let changed=false;
    for(const r of this.d.data.runs)if(retireDecisionReminder(this.d.data,r))changed=true;
-   for(const c of this.d.data.conversations)for(const q of this.d.data.requests.filter(q=>q.conversationId===c.id))if(recoverMissingDecision(this,c,q))changed=true;
+   for(const c of this.d.data.conversations)for(const q of this.d.data.requests.filter(q=>q.conversationId===c.id&&!q.runtimeReset))if(recoverMissingDecision(this,c,q))changed=true;
    if(changed)await this.d.save();return changed;
   }));
  }

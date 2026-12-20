@@ -54,3 +54,5 @@ for(const field of ['agentId','contractHash','generation','id','contract'])test(
  await assert.rejects(prepareProjectAgent(f.d,f.a),/contract.*receipt/i);
  assert.equal(f.a.inputEnvelope,undefined);assert.equal(f.a.initialInput,undefined);
 });
+
+test('village format refusal happens before workspace or slot creation',async()=>{const f=fixture();f.d.connectionRules=()=>({startup5:()=> 'generic text is valid only for PurpleMux, not a village contract'});await assert.rejects(prepareProjectAgent(f.d,f.a),/Village startup/);assert(!f.calls.includes('create'));assert(!f.calls.includes('prepare'));});
