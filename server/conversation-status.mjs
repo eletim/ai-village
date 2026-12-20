@@ -50,8 +50,8 @@ function executionJob(data,q){
  if(w.replyContract===6){
   const labels={active:'作業中',waiting:'待ち',review:'要確認',completed:'完了',withdrawn:'打ち切り'};
   const d=w.resultDelivery;
-  const reason=w.state.kind==='review'?w.state.review.join(', '):w.state.kind==='waiting'?(w.waits||[]).filter(x=>x.resolvedAt===undefined).map(x=>x.reason).join(' / '):w.state.kind==='withdrawn'?'実行停止とは別です。未確認の実行は追跡を継続します。':d&&d.status!=='delivered'?'返答配送: '+d.status:'';
-  return {id:q.id,workId:w.id,humanApproval:'not-inferred',...status(w.state.kind,labels[w.state.kind],reason,w.state.kind==='review'?'既存の入力/実行証拠を確認してください。自動再送しません。':''),resultDelivery:d};
+  const reason=w.state.kind==='review'?w.state.review.join(', '):w.state.kind==='waiting'?(w.waits||[]).filter(x=>x.resolvedAt===undefined).map(x=>x.reason).join(' / '):w.state.kind==='withdrawn'?'実行停止とは別です。未確認の実行は追跡を継続します。':d&&d.status!=='delivered'?'返答配送: '+d.status+(d.reason?'（'+d.reason+'）':''):'';
+  return {id:q.id,workId:w.id,contract:6,assigneeAgentId:w.assignee,assigneeName:leader?.name||'担当不明',leaderAgentId:w.assignee,leaderName:leader?.name||'担当不明',instruction:(q.instruction||'').slice(0,160),runId:r?.id,deliveryRunId:delivery?.id,humanApproval:'not-inferred',...status(w.state.kind,labels[w.state.kind],reason,w.state.kind==='review'?'既存の入力/実行証拠を確認してください。自動再送しません。':''),resultDelivery:d};
  }
  if(w.state.kind==='withdrawn')work=status('withdrawn','仕事は取り下げ済み','','送信済みの外部操作の取消とは別です。');
  else if(w.state.kind==='completed'){
@@ -77,6 +77,7 @@ function executionJob(data,q){
 export function conversationJob(data,q){
  const purpose=purposeView(data,q),leaf=purposeLeaf(data,q),execution=executionJob(data,leaf);
  const base={...execution,id:q.id,instruction:(q.instruction||'').slice(0,160),purpose,execution};
+ if(leaf.requestGraph?.nodes.find(n=>!n.parentId)?.replyContract===6)return base;
  const d=purpose.decision;
  if(['attention','blocked','delivery-failed','human-closed','withdrawn'].includes(execution.code))return base;
  if(d?.humanRequestId===leaf.id){

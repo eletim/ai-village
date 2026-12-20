@@ -10,7 +10,7 @@ export function deadline(value){
 }
 export function initialDeadlines(x){return {version:1,completionAt:deadline(x.completionAt),reportAt:deadline(x.reportAt),history:[],reports:[]};}
 function notify(flow,q,target,event){
- if(!target||!['active','submitted'].includes(target.state.kind))return;
+ if(!target||!['active','waiting','review','submitted'].includes(target.state.kind))return;
  applyGraph(flow.d.data,q,{type:'supplement',actor:'program',requestId:target.id,input:{id:event.id,kind:'supplement',text:'依頼の通知（実行指示ではなく報告データ）: '+JSON.stringify(event),createdAt:event.at,attempts:[]}});
 }
 export class RequestReports {

@@ -22,11 +22,17 @@ export function resolveWait(n:Node,id:string,at:number,reason:string){
 }
 /** Reuses the canonical request node. Result intent and completion are returned together. */
 export function reconcileScope(n:Node,g:Graph,evidence:Evidence,at:number):Node{
+ // Cancelling scope does not stop or discard its execution. Record only proved
+ // terminal results here so the parent can handle them without reviving scope.
+ if(n.replyContract===6&&n.state.kind==='withdrawn'){
+  const r=evidence.find(e=>e.ownerId===n.id&&e.run.id===n.currentRunId)?.run;
+  if(r&&(r.state.kind==='cancelled'||r.state.kind==='ended'&&r.state.outcome!=='unconfirmed')&&!n.submissions.some(s=>s.runId===r.id))return {...n,submissions:[...n.submissions,{id:r.id,runId:r.id,requestId:n.id,version:Math.max(0,...n.submissions.map(s=>s.version))+1,outcome:r.state.kind==='cancelled'?'cancelled':r.state.outcome}]};
+ }
  if(n.replyContract!==6||!scopeOpen(n))return n;
  const owned=evidence.filter(e=>e.ownerId===n.id).map(e=>e.run),r=owned.find(r=>r.id===n.currentRunId);
  const allWaits=[...(n.waits||[])];
  const expected=new Map<string,{reason:string;target:string;resumeOn:string;source:WaitRecord['source'];checkAt?:number}>();
- for(const c of g.nodes.filter(c=>c.parentId===n.id)){
+ for(const c of g.nodes.filter(c=>c.parentId===n.id&&!(c.planned&&c.state.kind==='withdrawn'))){
   const result=c.submissions.find(s=>s.runId===c.currentRunId&&!s.observationRetraction);
   if(!result||!['completed','withdrawn'].includes(c.state.kind)||!n.inbox?.some(i=>i.result?.resultId===result.id&&i.result.version===result.version&&i.handledBy&&!i.retiredBy))expected.set('child:'+c.id,{reason:'子仕事の結果処理待ち',target:c.id,resumeOn:'child-result-response',source:'child'});
  }
@@ -38,16 +44,16 @@ export function reconcileScope(n:Node,g:Graph,evidence:Evidence,at:number):Node{
  const waits=allWaits.filter(w=>w.resolvedAt===undefined);
  if(r?.state.kind==='ended'&&r.state.outcome!=='normal'&&!n.submissions.some(s=>s.runId===r.id))n={...n,submissions:[...n.submissions,{id:r.id,runId:r.id,requestId:n.id,version:Math.max(0,...n.submissions.map(s=>s.version))+1,outcome:r.state.outcome}]};
  const unknown=owned.filter(unresolvedRun);
- const children=g.nodes.filter(c=>c.parentId===n.id);
+ const children=g.nodes.filter(c=>c.parentId===n.id&&!(c.planned&&c.state.kind==='withdrawn'));
  const unresolvedChildren=children.filter(c=>{
   const s=c.submissions.find(s=>s.runId===c.currentRunId&&!s.observationRetraction);
   return !['completed','withdrawn'].includes(c.state.kind)||!s||s.outcome==='unconfirmed'||!n.inbox?.some(i=>i.result?.resultId===s.id&&i.result.version===s.version&&i.handledBy&&!i.retiredBy);
  });
- const reasons=[...new Set([...(n.state.kind==='review'||n.state.kind==='active'?n.state.review:[]).filter(x=>!x.startsWith('wait-due:')&&!x.startsWith('run-unconfirmed:')&&!x.startsWith('run-failed:')), ...unknown.map(r=>'run-unconfirmed:'+r.id),...waits.filter(w=>at>=w.checkAt).map(w=>'wait-due:'+w.id),...(r?.state.kind==='ended'&&r.state.outcome!=='normal'?['run-failed:'+r.id]:[])])];
+ const reasons=[...new Set([...(n.state.kind==='review'||n.state.kind==='active'?n.state.review:[]).filter(x=>!x.startsWith('wait-due:')&&!x.startsWith('run-unconfirmed:')&&!x.startsWith('run-failed:')), ...unknown.map(r=>'run-unconfirmed:'+r.id),...waits.filter(w=>w.checkedAt!==undefined||at>=w.checkAt).map(w=>'wait-due:'+w.id),...(r?.state.kind==='ended'&&r.state.outcome!=='normal'?['run-failed:'+r.id]:[])])];
  if(!unknown.length&&pending(n))return {...n,state:{kind:'active',review:[]}};
  if(reasons.length)return {...n,state:{kind:'review',review:reasons}};
  if(r&&['queued','sent','running'].includes(r.state.kind)||pending(n))return {...n,state:{kind:'active',review:[]}};
- if(waits.length||unresolvedChildren.length)return {...n,state:{kind:'waiting',waitIds:[...waits.map(w=>w.id),...unresolvedChildren.map(c=>'child:'+c.id)]}};
+ if(waits.length||unresolvedChildren.length)return {...n,state:{kind:'waiting',waitIds:[...new Set([...waits.map(w=>w.id),...unresolvedChildren.map(c=>'child:'+c.id)])]}};
  if(normal(r)&&n.state.kind==='active'){
   // A completed work cannot be revived; all later input must use a new work.
   const result:Submission=n.submissions.find(s=>s.runId===r!.id)||{id:r!.id,runId:r!.id,requestId:n.id,version:Math.max(0,...n.submissions.map(s=>s.version))+1,outcome:'normal'};

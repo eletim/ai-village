@@ -43,6 +43,7 @@ function plainDelivery(data,c,q,kind,material,id){
  if(kind==='result')return sender+'から報告が届きました（'+label+'）。\n\n'+body(material.output);
  if(kind==='question')return sender+'から質問が届きました（'+label+'）。\n\n'+body(material.text);
  if(kind==='extension')return sender+'から期限の延長の提案が届きました（'+label+'）。\n\n'+body(material.text);
+ if(kind==='attention'&&material.wait)return sender+'の待ちは確認時刻を過ぎたため要確認です（'+label+'）。失敗/実行停止/再実行を意味しません。理由: '+material.wait.reason+'。対象: '+material.wait.target+'。再開契機: '+material.wait.resumeOn+'。確認時刻: '+new Date(material.wait.checkAt).toISOString();
  if(kind==='attention'){const how=STOP_REASONS[material.reason]||STOP_REASONS[material.outcome]||'';return sender+'の作業が'+how+'止まりました（'+label+'）。'+(material.reason?'理由：'+String(material.reason).slice(0,200):'');}
  return '人間がこの仕事を'+(material.state?.kind==='withdrawn'?'取り下げ':'終了し')+'ました（'+label+'）。';
 }
@@ -352,7 +353,7 @@ export class Conversations {
   if(c.deliveries.some(e=>e.id===id))return;
   // Contract 3 secretaries (secretary-minimal-prompt.md 4.3) get the material in plain words and
   // are not re-delivered a result they did not decide on: it stays "秘書の確認待ち".
-  const contract=startupContract(this.d.data.agents.find(a=>a.id===c.agentId)),plain=[3,5].includes(contract),ordinary=contract===5&&[5,6].includes(rootNode(q).replyContract);
+  const contract=startupContract(this.d.data.agents.find(a=>a.id===c.agentId)),plain=[3,5].includes(contract)||rootNode(q).replyContract===6,ordinary=rootNode(q).replyContract===6||contract===5&&rootNode(q).replyContract===5;
   const e={id,kind,humanRequestId:q.id,createdAt:now(),material,...(kind==='result'&&!plain?{decisionRecoveryVersion:1}:{}),...(plain?{secretaryContract:ordinary?5:3}:{})};
   const excerpt=JSON.stringify(e);
   const packet=excerpt.length<=10000?e:{id,kind,humanRequestId:q.id,createdAt:e.createdAt,truncated:true,read:['conversations','get',c.id],excerpt:excerpt.slice(0,8000)};

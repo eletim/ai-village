@@ -68,6 +68,7 @@ export class SecretaryCommands {
  async childFollowup(x,value,instruction,operationId){
   const w=this.child(x,value),r=this.d.flow.run(w.currentRunId);
   if(x.q.requestGraph.operations.some(o=>o.id===operationId))return this.d.flow.amend({humanRequestId:x.q.id,workId:w.id,actorRunId:x.r.id,operationId,instruction});
+  if(w.replyContract===6&&!['failed','interrupted'].includes(runState(r)))return this.d.flow.amend({humanRequestId:x.q.id,workId:w.id,actorRunId:x.r.id,operationId,instruction});
   // Reuse the recorded decision before resolving today's current execution.
   const previous=this.d.data.runs.find(n=>n.workId===w.id&&n.purposeContinuation?.payload&&JSON.parse(n.purposeContinuation.payload).actorRunId===x.r.id&&['retry:','resume:'].some(prefix=>n.requestId==='flow-'+createHash('sha256').update(x.q.id+':'+prefix+operationId).digest('hex')));
   if(previous)return this.d.flow.continueChild({...JSON.parse(previous.purposeContinuation.payload),humanRequestId:x.q.id,operationId});

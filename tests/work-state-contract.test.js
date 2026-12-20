@@ -10,7 +10,7 @@ const graphEdges=doc=>new Set([...doc.split('## 実行')[0].matchAll(/^\s*(\w+) 
 test('work graph matches executable transitions, guard violations and diagram-only mutations fail',()=>{
  const done=observed(node(),run());assert.equal(done.state.kind,'completed');assert.equal(done.resultDelivery.status,'pending');assert.equal(done.submissions.length,1);
  let n=registerWait(node(),wait).value;n=observed(n,run());assert.equal(n.state.kind,'waiting');
- const due=observed(n,run(),100);assert.equal(due.state.kind,'review');assert.equal(observed(due,run(),90).state.kind,'waiting');
+ const due=observed(n,run(),100);assert.equal(due.state.kind,'review');const reconfirmed=registerWait(resolveWait(due,'wait',110,'状況を再確認し次の確認時刻を設定').value,{...wait,id:'wait-next',createdAt:110,checkAt:200}).value;assert.equal(observed(reconfirmed,run(),120).state.kind,'waiting');
  n=resolveWait(n,'wait',20,'結果を照合').value;n=observed(n,run(),20);assert.equal(n.state.kind,'active');
  let review=observed(node(),run('unconfirmed'));assert.equal(review.state.kind,'review');assert.equal(observed(review,run('running')).state.kind,'active');
  for(const kind of ['active','waiting','review']){const n=node(kind==='waiting'?{kind,waitIds:['wait']}:{kind,review:[]});const end=cancelScope(n,'範囲中止').value;edges.add(kind+'>'+end.state.kind);assert.equal(end.state.kind,'withdrawn');}

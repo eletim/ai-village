@@ -46,7 +46,7 @@ import {migrateCanonicalStore} from './canonical-migration.mjs';
 import {requestStatus,requestNotificationTarget} from './request-lifecycle.mjs';
 import {agentControls,bindAgent,agentChange,assertObservationHost,applyExecutionObservation,currentExecution,steeringOwner,projectControls} from './agent-lifecycle.mjs';
 import {migrateAgentStore} from './agent-migration.mjs';
-import {changeRun,observeRun,tracking,modelOf,runState} from './run-lifecycle.mjs';
+import {changeRun,observeRun,tracking,modelOf,runState,unconfirmed} from './run-lifecycle.mjs';
 import {migrateRequestStore} from './request-migration.mjs';
 import {migrateRunStore} from './run-migration.mjs';
 import {inputCorrelation,installInstructionsScript,verifyInstructionsScript,startupContract,installContract} from './input-envelope.mjs';
@@ -320,7 +320,7 @@ export class DirectAgents {
     if(!a.managedSlot&&!projectManaged(this.data.projects.find(p=>p.id===a.projectId))&&(a.provider!=='codex'||a.connection.connectionType!=='local'))add('unsupported-connection','この接続先は同Agent内のセッション交換に未対応です。通常の入力・観測は継続できます');
     if(latestRetirement(a))add('legacy-retirement','旧履歴の移行判断が残っています。保存資料を確認してください');
     if(!stoppedRuntimeEvidence(a))add('stop-unconfirmed','現在のAgentの停止確認が必要です。状況を確認し、停止権限のある担当が通常の停止操作を行ってください。成果プロセスの終了は交換条件にしていません');
-    const runs=this.data.runs.filter(r=>r.agentId===a.id&&(['sent','running'].includes(modelOf(r).state.kind)||modelOf(r).state.outcome==='unconfirmed'));
+    const runs=this.data.runs.filter(r=>r.agentId===a.id&&(['sent','running'].includes(modelOf(r).state.kind)||unconfirmed(r)));
     if(runs.length)add('unresolved-runs','受付不明・未終了の実行があります。保存事実を変更せず、先に状態を確認してください',{runs:runs.map(r=>({runId:r.id,workId:r.workId,humanRequestId:r.humanRequestId,state:structuredClone(modelOf(r).state)}))});
     if(!currentRuntimeWorkplaceAllowed(a,this.data.workshops.find(w=>w.id===a.workshopId)))add('workplace-not-allowed','登録された接続先・作業場所を確認してください');
     return blockers;

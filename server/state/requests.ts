@@ -215,7 +215,7 @@ export function transitionGraph(source:Graph,e:Event,runs:Evidence):Result<Graph
  if(e.type==='deliver-human'||e.type==='deliver-conversation'){
   if(n.replyContract===6){
    if(n.recipient.kind!==(e.type==='deliver-human'?'human':'conversation')||n.state.kind!=='completed'||n.resultDelivery?.resultId!==e.resultId)return reject('result-not-ready');
-   n.resultDelivery.status='queued';return accept(g);
+   n.resultDelivery.status=e.type==='deliver-human'?'delivered':'queued';return accept(g);
   }
   if(n.recipient?.kind!==(e.type==='deliver-human'?'human':'conversation')||n.state.kind!=='submitted'||latest(n)?.id!==e.resultId)return reject('result-not-ready');
   n.state={kind:'completed',by:'program',reason:'result-delivered:'+e.resultId};closeSelfResume(n,'request-ended');return accept(g);

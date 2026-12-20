@@ -101,6 +101,7 @@ export class RequestFlow {
   const children=q.requestGraph.nodes.filter(n=>n.parentId===w.id).map(n=>({work:n.id,agent:n.assignee,state:n.state}));
   const workers=this.d.data.agents.filter(x=>x.projectId===a.projectId&&x.location==='workshop'&&x.id!==a.id&&!x.deletedAt).map(x=>({id:x.id,name:x.name}));
   return [w.replyContract===6?'新しい仕事契約6です。正常応答と未処理入力・子結果・待ち・不明がないことを基盤が照合して自動完了します。finish/respond/採用は不要で使えません。待つ場合は理由・対象・再開契機・確認時刻を requests wait で保存してください。子仕事/正式質問/予約の待ちは基盤が記録します。完了は品質や目的達成の認定ではありません。':'リーダーとして成果を独立確認し、必要なら同じ子へ追加指示してください。採用申告/入力ID列挙/respondは不要。待つ時は普通に返答。担当範囲の作業・待機がなくなった時だけ village finish --run '+r.id+' で提出し普通に返答。finishは村内の提出記録であり、読取限定の仕事でも担当範囲終了時に使います。外部業務操作の追加許可ではありません。正常終了や提出を目的達成と断定しない。',
+   w.replyContract===6?'共通待ち: village requests wait JSON {humanRequestId:'+q.id+',workId:'+w.id+',actorRunId:'+r.id+',operationId:一意ID,reason:理由,target:対象,resumeOn:再開契機,checkAt:ISO確認時刻}。解消は requests resolveWait JSON {humanRequestId,workId,actorRunId,operationId,waitId,reason}。記録一覧は requests get '+q.id+'。':'' ,
    '操作: village order --run '+r.id+' --assignee AGENT "依頼" / village followup --run '+r.id+' [子work] "追加指示" / village ask --run '+r.id+' "質問" / village status --run '+r.id,
    guide?.available?'Project方針（追加許可ではありません）:\n'+guide.content:'',
    '元依頼:\n'+(w.metadata.instruction||q.instruction),'担当候補と既存の子（新しい許可ではありません）:\n'+JSON.stringify({workers,children}),
@@ -296,7 +297,7 @@ export class RequestFlow {
   const key=runKey(q.id,(runState(target)==='completed'?'resume:':'retry:')+x.operationId),old=this.d.data.runs.find(r=>r.requestId===key);
   if(old){if(old.purposeContinuation?.payload!==payload)fail('operationIdの再利用です');return structuredClone(old);}
   this.active(q);this.version(q,x.revision);
-  if(q.report||!(['active','submitted'].includes(w.state.kind)||w.state.kind==='completed'&&w.state.by==='agent')||w.replacementId)fail('継続可能な子依頼ではありません');
+  if(q.report||!(['active','submitted',...(w.replyContract===6?['waiting','review']:[])].includes(w.state.kind)||w.state.kind==='completed'&&w.state.by==='agent')||w.replacementId)fail('継続可能な子依頼ではありません');
   const last=this.run(w.currentRunId);
   if(!last||last.id!==x.targetRunId)fail('対象の最新runをrequests getで確認してください');
   if(last.runModel.state.kind!=='ended'||!['normal','failed','interrupted'].includes(last.runModel.state.outcome)||!last.runModel.facts.some(f=>f.type==='terminal')||last.runModel.supersededBy)fail('実行の終了が確認できません。実行中・受付不明は再送しません');

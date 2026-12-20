@@ -24,6 +24,9 @@ export function resolveFollowup(conversations,c,actor,x){
  if(decision&&actor.conversationSource?.kind==='agent'&&!context?.materialOnly){const bound=addressedScope(conversations.d,actor,'continue',w.id);if(bound.targetDecisionId===decision.id)humanAfter=bound.human;}
  requireFollowupHuman(decision,humanAfter);
  if(w.replyContract===6&&w.state.kind==='completed'){
+  // New scopes have no legacy accept decision. Locate actual newer human
+  // authority directly; never synthesize it from a result or an Agent reply.
+  humanAfter ||= data.runs.findLast(r=>r.conversationId===c.id&&r.conversationSource?.kind==='human'&&!r.queueCancelledAt&&accepted(r)&&r.conversationSequence>source.conversationSequence&&r.conversationSequence<=actor.conversationSequence);
   if(!humanAfter||humanAfter.id===original.requestedBy?.authorization?.runId||humanAfter.conversationSequence<=source.conversationSequence)fail('完了後の新仕事には新しい人間入力の許可が必要です。旧許可を引き継ぎません');
   return {action:'job',input:{conversationId:c.id,actorRunId:actor.id,operationId:x.operationId,instruction:x.instruction,assigneeAgentId:w.assignee,authorization:{runId:humanAfter.id,quote:humanAfter.instruction},reference:{requestId:q.id,workId:w.id,resultId:w.resultDelivery?.resultId||null,authorizationInherited:false}}};
  }
