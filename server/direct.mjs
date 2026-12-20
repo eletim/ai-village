@@ -456,9 +456,15 @@ export class DirectAgents {
   }
   // Preserve the exact installed contract; new worker sessions use version 4.
   startupInstructions(a){const rules=this.connectionRules(a);return a?.inputEnvelope?.contract===5?rules.startup5():a?.inputEnvelope?.contract===4?rules.startup4():a?.inputEnvelope?.contract===3?rules.startup3():rules.startup();}
+  async verifyManagedContract(a){
+    const p=this.project(a.projectId),binding=await this.pmux(a,'project-workspace','get',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id})),slot=binding?.slots?.[a.managedSlot?.id];
+    assertSlotContract(a,slot,a.inputEnvelope?.hash);
+    if((slot.provider??'codex')!==a.provider||JSON.stringify(slot.launchProfile)!==JSON.stringify(a.launchProfile))throw Error('Managed contract/provider/profile mismatch');
+    return slot;
+  }
   async installInstructions(a){
     assertContractIdentity(a);
-    if(a.managedSlot){const p=this.project(a.projectId);const b=await this.pmux(a,'project-workspace','get',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id}));const slot=b?.slots?.[a.managedSlot.id];assertSlotContract(a,slot,a.inputEnvelope?.hash);if(slot?.contractHash!==a.inputEnvelope?.hash||(slot.provider??'codex')!==a.provider||JSON.stringify(slot.launchProfile)!==JSON.stringify(a.launchProfile))throw Error('Managed contract/provider/profile mismatch');if(a.initialInput&&!slot.launchId&&slot.contractHash===createHash('sha256').update(this.startupInstructions(a)).digest('hex')){a.inputEnvelope.mode='startup-v2';delete a.inputEnvelope.reason;await this.save();}return;}
+    if(a.managedSlot){const slot=await this.verifyManagedContract(a);if(a.initialInput&&!slot.launchId&&slot.contractHash===createHash('sha256').update(this.startupInstructions(a)).digest('hex')){a.inputEnvelope.mode='startup-v2';delete a.inputEnvelope.reason;await this.save();}return;}
 
     if(a.tabId){
      const observed=await initialInputObservation(this,a);

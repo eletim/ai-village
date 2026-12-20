@@ -57,3 +57,57 @@ test('run diagram edge coverage is observed from the real reducer, including rej
  const lost={type:'lost',actor:'program',at:3,reason:'timeout'};const unknownSent=step(sent,lost);step(unknownSent,input);const unknown=step(running,lost);step(unknown,end);
  const doc=readFileSync(new URL('../docs/work-state-contract.md',import.meta.url),'utf8').split('## 実行')[1].split('## 保存')[0];const expected=new Set([...doc.matchAll(/^\s*(\w+) --> (\w+):/gm)].map(m=>m[1]+'>'+m[2]));assert.deepEqual(edges,expected);
 });
+test('failed attempts stay review across pending-input and wait combinations until a formal continuation run exists',()=>{
+ for(const outcome of ['failed','interrupted'])for(const input of ['delivered','fresh','both','handled','none'])for(const due of [false,true]){
+  const n=node(),r=run(outcome);n.inbox=input==='none'?[]:input==='handled'?[{id:'old',attempts:['r'],handledBy:'r'}]:[...(input!=='fresh'?[{id:'old',attempts:['r']}]:[]),...(input!=='delivered'?[{id:'new',attempts:[]}]:[])];
+  if(due)n.waits=[{...wait,checkedAt:100}];const before=structuredClone(n),next=apply(n,r,110);
+  assert.equal(next.state.kind,'review',JSON.stringify({outcome,input,due}));assert.ok(next.state.review.includes('run-failed:r'));if(due)assert.ok(next.state.review.includes('wait-due:wait'));assert.deepEqual(next.inbox,before.inbox);assert.deepEqual(n,before);
+ }
+ const rejected={...run('failed'),facts:[{type:'prelaunch-rejected',at:2,operationId:'r'}]};assert.equal(apply({...node(),inbox:[{id:'old',attempts:['r']}]},rejected).state.kind,'review');
+ const n={...node({kind:'review',review:['run-failed:old']}),currentRunId:'r',runIds:['old','r'],inbox:[{id:'old-input',attempts:['old','r']},{id:'continue',attempts:['r']}]};
+ assert.equal(apply(n,{...run('running'),state:{kind:'queued'}}).state.kind,'active');
+});
+test('all work state/run/input/wait/review combinations obey guards and only documented edges',()=>{
+ const permitted=graphEdges(readFileSync(new URL('../docs/work-state-contract.md',import.meta.url),'utf8'));
+ let cases=0;
+ for(const state of ['active','waiting','review','completed','withdrawn'])for(const outcome of ['normal','failed','interrupted','unconfirmed','queued','sent','running'])for(const input of ['none','attempted','fresh','handled'])for(const waiting of ['none','future','due','resolved'])for(const blocked of [false,true]){
+  const n=node(state==='waiting'?{kind:state,waitIds:['wait']}:state==='completed'||state==='withdrawn'?{kind:state,reason:'closed'}:{kind:state,review:blocked?['ownership-review']:[]});
+  n.inbox=input==='none'?[]:[{id:'i',attempts:input==='fresh'?[]:['r'],...(input==='handled'?{handledBy:'r'}:{})}];
+  if(waiting!=='none')n.waits=[{...wait,...(waiting==='due'?{checkedAt:100}:waiting==='resolved'?{resolvedAt:5,resolution:'verified'}:{})}];
+  const r=['queued','sent'].includes(outcome)?{...run(),state:{kind:outcome}}:run(outcome);
+  const next=apply(n,r,10),pendingInput=['fresh','attempted'].includes(input),openWait=['future','due'].includes(waiting);
+  let expected;
+  if(['completed','withdrawn'].includes(state))expected=state;
+  else if(['failed','interrupted','unconfirmed'].includes(outcome)||blocked&&state!=='waiting')expected='review';
+  else if(input==='fresh')expected='active';
+  else if(waiting==='due')expected='review';
+  else if(['queued','sent','running'].includes(outcome)||pendingInput)expected='active';
+  else if(openWait)expected='waiting';
+  else expected=state==='active'?'completed':'active';
+  const label=JSON.stringify({state,outcome,input,waiting,blocked});assert.equal(next.state.kind,expected,label);
+  if(state!==next.state.kind)assert.ok(permitted.has(state+'>'+next.state.kind),label+' undocumented transition');
+  assert.deepEqual(next.inbox,n.inbox,label+' inputs changed');cases++;
+ }
+ assert.equal(cases,1120);
+});
+test('every declared run event is checked against every reachable state and forbidden actor',async()=>{
+ const{runAuthorities}=await import('../server/state/run.ts');
+ const events={
+  'input-conflict':{actor:'program',at:9},'reconcile-observation':{actor:'program',at:9,operationId:'proof',sessionId:'s',turnId:'t',inputId:'i'},
+  dispatch:{actor:'program',at:9,sessionId:'s',agentIdle:true},'transport-ack':{actor:'program',at:9},input:{actor:'program',at:9,sessionId:'s',turnId:'t',inputId:'i',text:'',matchedRunId:'r',competing:false},terminal:{actor:'program',at:9,sessionId:'s',turnId:'t',outcome:'normal'},lost:{actor:'program',at:9,reason:'timeout'},'prelaunch-rejected':{actor:'program',at:9,operationId:'r'},'dispatch-blocked':{actor:'program',at:9,reason:'missing'},supersede:{actor:'human',successorId:'new'},restore:{actor:'human',successorId:'new'},'cancel-result-reservation':{actor:'program',resultId:'result',reason:'handled'},'cancel-conversation-job':{actor:'agent',requestId:'q'},'cancel-decision-reminder':{actor:'program'},'cancel-inbox-reservation':{actor:'program'},'cancel-report-reservation':{actor:'program'},cancel:{actor:'human'},'close-tracking':{actor:'human',reason:'test'}
+ };
+ // A new production event cannot silently evade this matrix.
+ assert.deepEqual(Object.keys(events).sort(),Object.keys(runAuthorities).sort());
+ const source=readFileSync(new URL('../server/state/run.ts',import.meta.url),'utf8').split('export type RunEvent =')[1].split('export const runAuthorities')[0];
+ assert.deepEqual([...source.matchAll(/Command<'([^']+)'/g)].map(m=>m[1]).sort(),Object.keys(events).sort());
+ const q={...newRun('r','q','human').value,stateContract:6};const s=transitionRun(q,{type:'dispatch',...events.dispatch}).value;const r=transitionRun(s,{type:'input',...events.input}).value;const u=transitionRun(r,{type:'lost',...events.lost}).value;
+ const states=[q,s,r,u,transitionRun(r,{type:'terminal',...events.terminal}).value,transitionRun(q,{type:'cancel',...events.cancel}).value];
+ const allows={queued:['dispatch','dispatch-blocked','cancel-conversation-job','cancel'],sent:['transport-ack','input','lost','prelaunch-rejected','close-tracking'],running:['input-conflict','terminal','lost','supersede','close-tracking'],unconfirmed:['reconcile-observation','terminal'],ended:[],cancelled:[]};
+ const doc=readFileSync(new URL('../docs/work-state-contract.md',import.meta.url),'utf8').split('## 実行')[1].split('## 保存')[0],edges=new Set([...doc.matchAll(/^\s*(\w+) --> (\w+):/gm)].map(m=>m[1]+'>'+m[2]));
+ for(const state of states)for(const[type,value]of Object.entries(events)){
+  const before=structuredClone(state),result=transitionRun(state,{type,...value}),label=state.state.kind+'/'+type;
+  assert.equal(result.ok,allows[state.state.kind].includes(type),label);assert.deepEqual(state,before,label);
+  if(result.ok&&state.state.kind!==result.value.state.kind)assert.ok(edges.has(state.state.kind+'>'+result.value.state.kind),label);
+  for(const actor of ['human','program','agent'].filter(a=>a!==value.actor))assert.equal(transitionRun(state,{type,...value,actor}).ok,false,label+'/'+actor);
+ }
+});

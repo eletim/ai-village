@@ -50,7 +50,12 @@ export function reconcileScope(n:Node,g:Graph,evidence:Evidence,at:number):Node{
   return !['completed','withdrawn'].includes(c.state.kind)||!s||s.outcome==='unconfirmed'||!n.inbox?.some(i=>i.result?.resultId===s.id&&i.result.version===s.version&&i.handledBy&&!i.retiredBy);
  });
  const reasons=[...new Set([...(n.state.kind==='review'||n.state.kind==='active'?n.state.review:[]).filter(x=>!x.startsWith('wait-due:')&&!x.startsWith('run-unconfirmed:')&&!x.startsWith('run-failed:')), ...unknown.map(r=>'run-unconfirmed:'+r.id),...waits.filter(w=>w.checkedAt!==undefined||at>=w.checkAt).map(w=>'wait-due:'+w.id),...(r?.state.kind==='ended'&&r.state.outcome!=='normal'?['run-failed:'+r.id]:[])])];
- if(!unknown.length&&pending(n))return {...n,state:{kind:'active',review:[]}};
+ // Only a new, never-attempted input may wake a wait for its explicit handling.
+ // An unhandled input already attempted by a failed run is not a continuation.
+ // Failure requires the existing formal continuation boundary to create a new run;
+ // unresolved execution evidence and other review reasons always remain blocking.
+ const freshInput=n.inbox?.some(i=>!i.handledBy&&!i.retiredBy&&!i.attempts.length);
+ if(freshInput&&reasons.every(x=>x.startsWith('wait-due:')))return {...n,state:{kind:'active',review:[]}};
  if(reasons.length)return {...n,state:{kind:'review',review:reasons}};
  if(r&&['queued','sent','running'].includes(r.state.kind)||pending(n))return {...n,state:{kind:'active',review:[]}};
  if(waits.length||unresolvedChildren.length)return {...n,state:{kind:'waiting',waitIds:[...new Set([...waits.map(w=>w.id),...unresolvedChildren.map(c=>'child:'+c.id)])]}};

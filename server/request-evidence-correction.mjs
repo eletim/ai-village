@@ -15,7 +15,8 @@ export async function correctContractEvidence(flow,x){
   return d.locked(a.id,async()=>{
    const fixedHash=createHash('sha256').update(d.startupInstructions(a)).digest('hex');
    if(a.deletedAt||a.deletion||a.runtimeRetiredTo||a.runtimeUpgrade?.state==='prepared'||a.agentModel?.intent==='stop'||a.inputEnvelope?.hash!==fixedHash)fail('現役の固定契約と所有を確認してください');
-   const check=JSON.parse(await d.execute(a,['python3','-c',verifyInstructionsScript,a.workspaceId,a.provider,fixedHash]));if(check.verified!==true)fail('固定契約を確認できません');
+   if(a.managedSlot)await d.verifyManagedContract(a);
+   else {const check=JSON.parse(await d.execute(a,['python3','-c',verifyInstructionsScript,a.workspaceId,a.provider,fixedHash]));if(check.verified!==true)fail('固定契約を確認できません');}
    const status=await d.observationPmux(a,'tab','status','-w',a.workspaceId,a.tabId),snapshot=await d.runtime(a,status),observed=correlate(r,snapshot);
    const input=snapshot.inputs?.find(i=>matchesRunInput(r,i));
    if(!snapshot.available||snapshot.incompleteTail||snapshot.more||snapshot.fileIdentity!==r.baselineRuntime?.fileIdentity||snapshot.sessionId!==a.inputEnvelope.sessionId||status.agentSessionId!==snapshot.sessionId||!input||!['running','completed','failed','interrupted'].includes(observed.state)||!observed.turnId||input.turnId!==observed.turnId||snapshot.turns.at(-1)?.id!==observed.turnId)fail('同じ入力・session・turnの実行/終端証拠を確認できません');
