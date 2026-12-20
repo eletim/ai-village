@@ -1,3 +1,4 @@
+import {stoppedRuntimeEvidence} from '../src/stopped-runtime.js';
 import {createHash} from 'node:crypto';
 import {ensureProjectWorkspace} from './project-workspaces.mjs';
 const fail=message=>{throw Object.assign(Error(message),{status:409});};
@@ -22,7 +23,7 @@ export async function prepareProjectMigration(d,id,x){
  });
 }
 export async function verifyLegacyWorkspacesAbsent(d,p){
- for(const old of p.workspaceMigration?.legacy||[]){
+ for(const old of [...(p.workspaceMigration?.legacy||[]),...(p.workspaceResetHistory||[]).flatMap(h=>h.bindings||[])]){
   if(!old.workspaceId)continue;
   const r=await d.pmux({connection:old.connection},'workspaces');
   if(!Array.isArray(r.workspaces)||r.workspaces.some(w=>w.id===old.workspaceId))throw Error('旧Workspaceの整理が未確認です: '+old.workspaceId);
@@ -36,6 +37,8 @@ export function endedProjectHistory(data,a,{preserveQueued=false}={}){
  const p=data.projects.find(p=>p.id===a.projectId);
  if(p?.workspaceMode!=='project'||!p.workspaceMigration)fail('明示準備したProject移行だけに使用できます');
  const runs=data.runs.filter(r=>r.agentId===a.id);
- if(runs.some(r=>!['ended','cancelled'].includes(r.runModel?.state?.kind)&&!(preserveQueued&&r.runModel?.state?.kind==='queued'&&!r.dispatchAttemptedAt&&!r.unknownSince&&!r.sessionId&&!r.turnId&&!r.inputId&&r.runModel.facts?.length===0)))fail('送信待ち・追跡中の入力が残っています');
+ const reset=data.runtimeResets?.find(o=>o.force&&o.state!=='released'&&o.members.some(m=>m.id===a.id&&['stopped','adopting'].includes(m.stage)&&m.stopProof&&m.oldRuntime.workspaceId===a.workspaceId)&&stoppedRuntimeEvidence(a));
+ const stoppedUnknown=r=>reset&&reset.oldRunIds.includes(r.id)&&r.runModel?.state.kind==='unconfirmed'&&!data.requests.some(q=>(q.requestGraph?.nodes||[]).some(w=>w.assignee===a.id&&!['completed','withdrawn'].includes(w.state.kind)));
+ if(runs.some(r=>!['ended','cancelled'].includes(r.runModel?.state?.kind)&&!stoppedUnknown(r)&&!(preserveQueued&&r.runModel?.state?.kind==='queued'&&!r.dispatchAttemptedAt&&!r.unknownSince&&!r.sessionId&&!r.turnId&&!r.inputId&&r.runModel.facts?.length===0)))fail('送信待ち・追跡中の入力が残っています');
  return runs.map(r=>({id:r.id,kind:r.runModel.state.kind,outcome:r.runModel.state.outcome,digest:createHash('sha256').update(JSON.stringify(r)).digest('hex')}));
 }

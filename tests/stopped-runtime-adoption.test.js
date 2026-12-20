@@ -120,3 +120,30 @@ test('prepared continuation queue preserves the previous terminal proof across a
  assert.equal(continuationBoundary(previous,snapshot,a.runtime,a),true);
  previous.runModel.facts[0].at++;assert.equal(continuationBoundary(previous,snapshot,a.runtime,a),false);
 });
+
+for(const boundary of ['workspace-create','slot-prepare','adoption-save'])test('reset guard inside managed adoption retains created candidate on '+boundary,async t=>{
+ const {s,a,x}=await setup(t,'completed');
+ const {resetPlan,assertResetCurrent}=await import('../server/runtime-reset.mjs');
+ for(const q of s.data.requests)for(const w of q.requestGraph.nodes)w.state={kind:'withdrawn',reason:'isolated reset fixture'};
+ a.projectId='managed-reset-project';a.runtimeUpgrade={state:'prepared'};a.connection.baseUrl='http://localhost:9999';
+ s.data.projects.push({id:a.projectId,name:'Reset',workspaceMode:'project',workspaceOwner:'owner-new',workspaceBindings:[],workspaceMigration:{}});
+ const members=resetPlan(s).members.map(m=>{const {runtime,revision,...registration}=m;return{id:m.id,registration,stage:'adopting',oldRuntime:runtime};});
+ const op={id:'reset-guard-fixture',state:'held',members,oldRunIds:s.data.runs.map(r=>r.id)};s.data.runtimeResets=[op];
+ const guard=()=>assertResetCurrent(s,op),pmux=s.pmux,calls=[];let injected=false;
+ const inject=()=>{if(injected)return;injected=true;s.data.requests.push({id:'late-guard',requestGraph:{nodes:[{id:'late-work',state:{kind:'active'},inbox:[{id:'keep-input'}]}]}});};
+ s.pmux=async(agent,...args)=>{
+  if(args[0]!=='project-workspace')return pmux(agent,...args);
+  calls.push(args[1]);if(args[1]==='identity')return{version:1,endpointId:'reset-endpoint',providers:['codex']};
+  if(args[1]==='create'){if(boundary==='workspace-create')inject();return{state:'ready',workspaceId:'ws-candidate'};}
+  if(args[1]==='prepare'){if(boundary==='slot-prepare')inject();const r=JSON.parse(args[2]);return{...r,id:r.slotId,state:'ready',shell:{tabId:'shell-candidate',sessionName:'candidate-shell'}};}
+  throw Error('unexpected operation '+args[1]);
+ };
+ const persist=s.persist.bind(s);s.persist=async fn=>{if(boundary==='adoption-save'&&a.runtimeUpgrade?.candidate?.tabId)inject();return persist(fn);};
+ const old=a.workspaceId,result=await s.adoptRuntime(a.id,{...x,preserveEndedHistory:true},undefined,guard);
+ assert.equal(injected,true);assert.equal(result.state,'unknown');assert.match(result.error,/New work\/input/);assert.equal(a.workspaceId,old);assert.equal(a.runtimeMigrations?.length||0,0);
+ assert.equal(s.project(a.projectId).workspaceBindings[0].workspaceId,'ws-candidate');
+ assert.equal(calls.filter(c=>c==='create').length,1);assert.equal(calls.filter(c=>c==='prepare').length,boundary==='workspace-create'?0:1);
+ if(boundary!=='workspace-create'){assert.equal(result.candidate.tabId,'shell-candidate');assert.ok(result.candidate.managedSlot);}
+ assert.equal(s.data.requests.at(-1).requestGraph.nodes[0].inbox[0].id,'keep-input');
+ const count=calls.length;await assert.rejects(s.adoptRuntime(a.id,{...x,preserveEndedHistory:true},undefined,guard),/New work\/input/);assert.equal(calls.length,count);
+});
