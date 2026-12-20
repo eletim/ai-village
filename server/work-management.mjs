@@ -19,7 +19,7 @@ export function transferWorkPlan(d,id,targetId){
  const a=source(d,id),b=d.writableAgent(d.agent(targetId));
  if(id===targetId||a.projectId!==b.projectId||b.location!=='workshop'||['terminated','stopping'].includes(agentControls(b).state))fail('同Projectの稼働工房担当を指定してください');
  const quarantined=d.data.requests.filter(q=>q.integrity&&recordedNodes(q).some(n=>n?.assignee===id)).map(q=>q.id);
- const works=d.data.requests.filter(q=>!q.integrity).flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id&&['active','submitted'].includes(w.state.kind)).map(w=>({humanRequestId:q.id,workId:w.id,projectId:q.projectId,revision:q.revision,parentId:w.parentId,state:w.state,currentRunId:w.currentRunId,reservation:w.selfResume?.current?.status||null,planned:w.planned,graphDigest:hash(q.requestGraph)})));
+ const works=d.data.requests.filter(q=>!q.integrity).flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id&&['active','waiting','review','submitted'].includes(w.state.kind)).map(w=>({humanRequestId:q.id,workId:w.id,projectId:q.projectId,revision:q.revision,parentId:w.parentId,state:w.state,currentRunId:w.currentRunId,reservation:w.selfResume?.current?.status||null,planned:w.planned,graphDigest:hash(q.requestGraph)})));
  const plan={sourceAgentId:id,targetAgentId:targetId,sourceRevision:a.metadataRevision||0,targetRevision:b.metadataRevision||0,works,quarantined,runs:d.data.runs.filter(r=>r.agentId===id).map(r=>({id:r.id,state:r.runModel.state})),note:'担当責任だけを移す。旧run/入力/成果/許可は保持し、実行・再送しない。新担当による明示継続まで保留。'};
  return {...plan,planHash:hash(plan)};
 }

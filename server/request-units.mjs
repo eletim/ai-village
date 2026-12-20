@@ -7,7 +7,12 @@ export class RequestUnits {
  reset(){this.maps={requests:new Map(),runs:new Map(),agents:new Map()};this.lengths={requests:0,runs:0,agents:0};this.arrays={};this.runsByRequest=new Map();this.requestsByAgent=new Map();this.members=new Map();}
  indexRequest(q){
   for(const a of this.members.get(q.id)||[])this.requestsByAgent.get(a)?.delete(q.id);
-  const members=new Set(recordedNodes(q).filter(n=>['active','submitted'].includes(n.state?.kind)).map(n=>n.assignee).filter(Boolean));
+  const members=new Set(recordedNodes(q).filter(n=>['active','waiting','review','submitted'].includes(n.state?.kind)||n.replyContract===6&&n.state?.kind==='withdrawn'&&this.d.data.runs.some(r=>r.workId===n.id&&(['sent','running','unconfirmed'].includes(r.runModel?.state.kind)||r.runModel?.state.outcome==='unconfirmed'))).map(n=>n.assignee).filter(Boolean));
+  // A completed scope still owns its delivery intent. Recipient observations
+  // must reconcile that intent even after the worker left the active index.
+  if(q.conversationId&&recordedNodes(q).some(n=>n.replyContract===6&&n.resultDelivery&&n.resultDelivery.status!=='delivered')){
+   const recipient=this.d.data.conversations?.find(c=>c.id===q.conversationId)?.agentId;if(recipient)members.add(recipient);
+  }
   this.members.set(q.id,members);
   for(const a of members){if(!this.requestsByAgent.has(a))this.requestsByAgent.set(a,new Set());this.requestsByAgent.get(a).add(q.id);}
  }

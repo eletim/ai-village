@@ -19,7 +19,7 @@ export async function compose(flow,x,action,actor){
   const w=creating?flow.work(q,x.parentWorkId):flow.work(q,x.workId),parent=creating?w:flow.work(q,w.parentId);
   if(actor==='agent'){if(!x.actorRunId)fail('actorRunIdが必要です');await flow.actor(q,parent,x.actorRunId);}
   else flow.version(q,x.revision);
-  if(parent.state.kind!=='active'||q.report)fail('親依頼は作業受付中ではありません');
+  if(!['active','waiting','review'].includes(parent.state.kind)||q.report)fail('親依頼は作業受付中ではありません');
   if(!creating&&(!w.planned||w.state.kind!=='active'))fail('開始前の子依頼だけ操作できます');
   if(creating&&(typeof x.instruction!=='string'||!x.instruction.trim()||x.instruction.length>16000))fail('指示を1〜16000文字で指定してください');
   const assignee=x.agentId|| (creating?null:w.assignee);

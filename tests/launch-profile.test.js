@@ -1,3 +1,4 @@
+import {workplaceScript} from '../server/workplace.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {launchProfile,launchProfileReady,launchReceiptMatches} from '../server/launch-profile.mjs';
@@ -25,7 +26,8 @@ test('create payload idempotency, lost reply, old launcher and restart never dup
  const dir=await mkdtemp(join(tmpdir(),'profile-create-'));t.after(()=>rm(dir,{recursive:true,force:true}));let creates=0,workspaces=0,lose=false,cap=true;
  const remote=async args=>{
   if(args[0]==='env')return JSON.stringify({ok:true,clientConnectionVersion:1,result:s.rules.specification('work')});
-  if(args[0]==='python3'&&args[2]===installInstructionsScript)return JSON.stringify({installed:true,hash:createHash('sha256').update(args.at(-1)).digest('hex')});
+  if(args[0]==='python3'&&args[2]===workplaceScript)return JSON.stringify({ok:true});
+ if(args[0]==='python3'&&args[2]===installInstructionsScript)return JSON.stringify({installed:true,hash:createHash('sha256').update(args.at(-1)).digest('hex')});
   if(args[1]==='tab'&&args[2]==='capabilities')return JSON.stringify({launchProfile:cap?{version:1,provider:'claude',arguments:true,sessionStart:true}:null});
   if(args[1]==='workspace'){workspaces++;return JSON.stringify({id:'ws',initialTab:{tabId:'initial'}});}
   if(args[1]==='tab'&&args[2]==='create'){creates++;assert.deepEqual(JSON.parse(args.at(-1)),p);if(lose)throw Error('lost response');return JSON.stringify({tabId:'tab',sessionName:'tmux',launchEvidence:agent().runtime.launchEvidence});}

@@ -1,6 +1,11 @@
 // Display only: confirmed graph facts, never instruction/output wording or claims.
 export function requestProgress(q,id,agents=[]){
  const nodes=q?.requestGraph?.nodes||[],n=nodes.find(n=>n.id===id);if(!n?.state)return null;
+ if(n.replyContract===6){
+  const labels={active:'作業中',waiting:'待ち',review:'要確認',completed:'完了',withdrawn:'打ち切り'};
+  const waiting=n.state.kind==='waiting'?(n.waits||[]).filter(w=>w.resolvedAt===undefined).map(w=>w.reason).join(' / '):n.state.kind==='review'?(n.state.review||[]).join(', '):n.state.kind==='withdrawn'?'実行停止とは別です。未確認の実行は追跡を継続します。':n.resultDelivery&&n.resultDelivery.status!=='delivered'?'返答配送: '+n.resultDelivery.status+(n.resultDelivery.reason?'（'+n.resultDelivery.reason+'）':''):'';
+  return {label:labels[n.state.kind],waiting};
+ }
  const parent=nodes.find(p=>p.id===n.parentId),next=nodes.find(p=>p.id===n.replacementId&&p.parentId===n.parentId),previous=nodes.find(p=>p.replacementId===n.id&&p.parentId===n.parentId);
  const name=id=>agents.find(a=>a.id===id)?.name||'担当Agent';
  const result=n.submissions?.at(-1),handling=result?[...(parent?.handling||[])].reverse().find(h=>h.requestId===id&&h.resultId===result.id&&h.version===result.version):null;
