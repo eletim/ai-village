@@ -14,7 +14,7 @@ const RUN=/^[0-9a-f-]{36}$/;
 export const SECRETARY_COMMANDS_HELP=[
  'village order --run RUN [--assignee AGENT_ID | --target JSON] "指示文"：同じProjectの担当へ仕事を依頼する。秘書は省略時Projectリーダー、仕事担当は直属の子仕事を作る。宛先付き人間入力では保存された対象へ送る。',
  'order --diagnostic は村の診断・読取・報告だけの通常仕事を登録する。現在の人間入力を処理する秘書が意味と元許可を確認し指定し、担当は selfResume event:self-check を登録できる。一般仕事や子仕事からの自己昇格は不可。',
- 'village followup --run RUN [PURPOSE] "指示文"：同じ目的の仕事に追加指示・差し戻しをする。完了仕事の元許可内修正は --repair JSON {authorization:{runId,quote},resultId,requirementQuote,scope:original-requirements-only} を添え、元要件内かを秘書が判断する（結果配送回は届いた仕事、対象が1つなら PURPOSE は省略可）。',
+ 'village followup --run RUN [PURPOSE] "指示文"：未完了の仕事には追加指示、完了仕事には前の仕事を参照する新仕事を作る。元依頼内の不足なら元の人間依頼を許可根拠に記録する。範囲内かは秘書が判断し、曖昧なら人間に聞く。範囲外は新しい人間指示が必要（対象が1つならPURPOSE省略可）。',
  'village accept --run RUN [PURPOSE] "理由"：旧契約専用。届いた担当の結果を確かめて採用する。契約5は採用申告不要。',
  'village ask --run RUN [PURPOSE] "質問"：届いた結果について、人間にしか決められないことを人間へ質問する。',
  'village withdraw --run RUN PURPOSE "理由"：目的の仕事を取り下げる（実行済みの外部操作は取り消されない）。',
@@ -107,12 +107,11 @@ export class SecretaryCommands {
   const operationId=this.operationId(run,'order',[instruction,...(assigneeAgentId===undefined?[]:[{assigneeAgentId}]),...(diagnostic?[{diagnostic:true}]:[])]),old=x.c.operations.find(o=>o.id===operationId);
   return this.d.conversations.job(old?JSON.parse(old.payload).input:{conversationId:x.c.id,actorRunId:run,operationId,instruction,...(assigneeAgentId===undefined?{}:{assigneeAgentId}),authorization:this.authorization(x),...(diagnostic?{diagnostic:true}:{})}).catch(e=>guide(e,'order'));
  }
- async followup(run,purpose,instruction,repair){
+ async followup(run,purpose,instruction){
   const x=await this.context(run);
-  if(x.w&&repair!==undefined)fail('repairは秘書が正式配送された結果を確認する時だけ使えます');
   if(x.w)return this.childFollowup(x,purpose,instruction,this.operationId(run,'followup',[this.child(x,purpose).id,instruction]));
   const id=this.purpose(x,purpose,{optional:true});
-  return this.d.conversations.followup({conversationId:x.c.id,actorRunId:run,operationId:this.operationId(run,'followup',[id,instruction,...(repair===undefined?[]:[repair])]),purposeId:id,instruction,...(repair===undefined?{}:{repair})}).catch(e=>guide(e,'followup'));
+  return this.d.conversations.followup({conversationId:x.c.id,actorRunId:run,operationId:this.operationId(run,'followup',[id,instruction]),purposeId:id,instruction}).catch(e=>guide(e,'followup'));
  }
  // Current delivery takes priority. Later human turns may explicitly name a visible
  // purpose; they never infer a result from a consultation or a failure report.

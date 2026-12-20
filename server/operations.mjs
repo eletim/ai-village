@@ -12,7 +12,7 @@ const inputError=message=>Object.assign(new Error(message),{status:400});
 // operation doesn't require adding a new LLM action or teaching a keyword router.
 // `--run RUN` (or --run=RUN) may appear anywhere; the rest are the positional arguments.
 function secretaryCommand(direct,action,args){
- let run,assignee,target,diagnostic,repair;const rest=[];
+ let run,assignee,target,diagnostic;const rest=[];
  for(let i=0;i<args.length;i++){
   if(args[i]==='--run'){if(run!==undefined||i+1>=args.length)throw inputError('--run RUN を1つ指定してください。');run=args[++i];}
   else if(args[i].startsWith('--run=')){if(run!==undefined)throw inputError('--run RUN を1つ指定してください。');run=args[i].slice(6);}
@@ -22,8 +22,8 @@ function secretaryCommand(direct,action,args){
    if(!assignee||assignee.startsWith('--'))throw inputError('--assignee AGENT_ID を指定してください。');
   }
   else if(args[i]==='--target'){if(action!=='order'||target!==undefined)throw inputError('--target JSON はorderだけで1つ指定してください');target=JSON.parse(args[++i]);if(!target||typeof target!=='object'||Array.isArray(target))throw inputError('--target JSON を指定してください');}
-  else if(args[i]==='--repair'){if(action!=='followup'||repair!==undefined)throw inputError('--repair JSON はfollowupだけで1つ指定してください');repair=JSON.parse(args[++i]);if(!repair||typeof repair!=='object'||Array.isArray(repair))throw inputError('--repair JSON を指定してください');}
   else if(args[i]==='--diagnostic'){if(action!=='order'||diagnostic)throw inputError('--diagnostic は新規診断orderだけです');diagnostic=true;}
+  else if(args[i].startsWith('--'))throw inputError('不明なオプションです: '+args[i]);
   else rest.push(args[i]);
  }
  if(run===undefined)throw inputError('--run に発言の末尾の <village run="…"/> の値を指定してください。使い方: village help');
@@ -31,7 +31,7 @@ function secretaryCommand(direct,action,args){
  const count=(...allowed)=>{if(!allowed.includes(rest.length))throw inputError(action+' の引数の数が違います。使い方: village help');};
  if(action==='finish'){count(0);return c.finish(run);}
  if(action==='order'){count(1);return c.order(run,text(rest[0]),assignee,target,diagnostic);}
- if(action==='followup'){count(1,2);return rest.length===2?c.followup(run,rest[0],text(rest[1]),repair):c.followup(run,undefined,text(rest[0]),repair);}
+ if(action==='followup'){count(1,2);return rest.length===2?c.followup(run,rest[0],text(rest[1])):c.followup(run,undefined,text(rest[0]));}
  if(action==='accept'){count(1,2);return c.accept(run,text(rest.at(-1)),rest.length===2?rest[0]:undefined);}
  if(action==='ask'){count(1,2);return c.ask(run,text(rest.at(-1)),rest.length===2?rest[0]:undefined);}
  if(action==='withdraw'){count(2);return c.withdraw(run,rest[0],text(rest[1]));}
@@ -55,7 +55,7 @@ export class VillageOperations {
         {name:'conversations get',usage:'conversations get CONVERSATION_ID [ACTOR_RUN_ID] (Agent: always pass current run; ordered turn view)',run:args=>{if(![1,2].includes(args.length))throw inputError('CONVERSATION_ID [ACTOR_RUN_ID]');return direct.conversations.read(args[0],args[1]);}},
         {name:'conversations display',usage:conversationDisplayUsage,mutation:true,run:args=>{if(args.length!==1)throw inputError('JSONを1つ指定してください');return direct.conversations.display(JSON.parse(args[0]));}},
         {name:'conversations read',usage:'conversations read CONVERSATION_ID ACTOR_RUN_ID JSON {kind:turn|purpose|delivery|relay,id} or array (1-16 materials)',run:args=>{if(args.length!==3)throw inputError('CONVERSATION_ID ACTOR_RUN_ID JSON');return direct.conversations.material(args[0],args[1],JSON.parse(args[2]));}},
-        {name:'conversations followup',usage:'conversations followup JSON {conversationId,actorRunId,operationId,purposeId,instruction,repair?} (completed: new referenced work; explicit bound repair or new human permission)',mutation:true,run:args=>{if(args.length!==1)throw inputError('JSONを1つ指定してください');return direct.conversations.followup(JSON.parse(args[0]));}},
+        {name:'conversations followup',usage:'conversations followup JSON {conversationId,actorRunId,operationId,purposeId,instruction} (completed: new referenced work; secretary judges scope, records original or current human permission)',mutation:true,run:args=>{if(args.length!==1)throw inputError('JSONを1つ指定してください');return direct.conversations.followup(JSON.parse(args[0]));}},
         ...['input','job','amend','withdraw','decide'].map(action=>({name:'conversations '+action,usage:action==='input'?'conversations input JSON {conversationId,actorRunId,operationId,instruction} (target? interpreted human reference; otherwise retained human scope)':action==='decide'?conversationDecisionUsage:(action==='job'?'新規依頼の担当指定は assigneeAgentId（省略時Projectリーダー）。継続時は指定不可。 ':'')+'conversations '+action+' JSON {conversationId,actorRunId,operationId,instruction,authorization:{runId,quote},humanRequestId?,deliveryId?,expectedPurposeVersion?,reason?,reopenRunId?}',mutation:true,run:args=>{if(args.length!==1)throw inputError('JSONを1つ指定してください');return direct.conversations[action](JSON.parse(args[0]));}})),
         {name:'projects leader',usage:'projects leader PROJECT_ID REVISION AGENT_ID|- (new jobs only)',mutation:true,run:args=>{if(args.length!==3)throw inputError('PROJECT_ID REVISION AGENT_ID|-');return direct.putProject({revision:Number(args[1]),leaderAgentId:args[2]==='-'?null:args[2]},args[0]);}},
         {name:'workshops delete',usage:'workshops delete WORKSHOP_ID JSON {updatedAt} (registration only; rejects active Agent/Project references; preserves closed history and external resources)',mutation:true,run:args=>{if(args.length!==2)throw inputError('工房IDと最新updatedAtを指定してください');return direct.deleteWorkshop(args[0],JSON.parse(args[1]));}},
