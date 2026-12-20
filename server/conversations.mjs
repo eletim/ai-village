@@ -265,6 +265,7 @@ export class Conversations {
  async mutate(action,x){
   key(x.operationId);
   return this.d.locked('request-graph',()=>this.d.persist(async()=>{
+   if(action==='job'&&x.reference!==undefined)fail('旧仕事参照は完了仕事への正式followupから生成します',400);
    const c=this.record(x.conversationId),payload=JSON.stringify({action,input:x});
    const old=c.operations.find(o=>o.id===x.operationId);
    if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}

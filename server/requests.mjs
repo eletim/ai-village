@@ -171,7 +171,7 @@ export class RequestFlow {
  async wait(x){return this.waitCommand(x,false);}
  async resolveWait(x){return this.waitCommand(x,true);}
  async waitCommand(x,resolve){return this.d.locked('request-graph',()=>this.d.persist(async()=>{
-  operation(x.operationId);const q=this.root(x.humanRequestId),w=this.work(q,x.workId),payload=JSON.stringify(x),old=q.requestGraph.operations.find(o=>o.id===x.operationId);
+  operation(x.operationId);const q=this.root(x.humanRequestId),w=this.work(q,x.workId),payload=JSON.stringify({action:resolve?'resolve-wait':'wait',input:x}),old=q.requestGraph.operations.find(o=>o.id===x.operationId);
   if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old.receipt);}
   await this.actor(q,w,x.actorRunId);const at=Date.now();
   applyGraph(this.d.data,q,resolve?{type:'resolve-wait',actor:'agent',requestId:w.id,runId:x.actorRunId,waitId:x.waitId,reason:x.reason,at}:{type:'wait',actor:'agent',requestId:w.id,runId:x.actorRunId,wait:{id:x.operationId,reason:x.reason,target:x.target,resumeOn:x.resumeOn,createdAt:at,checkAt:Date.parse(x.checkAt),source:'agent'}});
@@ -207,7 +207,7 @@ export class RequestFlow {
    if(!parentId){target={workContract:6,commonRequests:true,inputProtocol:1,projectId:q.projectId,reportMode:false,id:randomUUID(),clientRequestId:'after-completion:'+x.operationId,instruction:x.instruction,travelContexts,attachments,originAgentId:w.assignee,finalAgentId:w.assignee,revision:0,createdAt:now(),reference,requestGraph:{version:3,nodes:[],operations:[]}};this.requests.push(target);}
    const created=this.createWork(target,{assignee:w.assignee,parentId,createdBy:x.actorRunId?'agent':'human',metadata:{instruction:x.instruction,reference}},x.instruction,x.operationId,x.actorRunId?'delegation':'human');
    if(!parentId)target.initialRunId=created.run.id;
-   const receipt={humanRequestId:target.id,workId:created.work.id,runId:created.run.id,reference};q.requestGraph.operations.push({id:x.operationId,payload,receipt});await this.d.save();return structuredClone(receipt);
+   const receipt={humanRequestId:target.id,workId:created.work.id,runId:created.run.id,reference};q.requestGraph.operations.push({id:x.operationId,payload,receipt});q.revision++;if(target!==q)target.revision++;await this.d.save();return structuredClone(receipt);
   }
   this.active(q);if(!['active','waiting','review','submitted'].includes(w.state.kind))fail('終了済みの依頼には新しい依頼を作成してください');
   if(x.actorRunId){const r=this.run(x.actorRunId),parent=r&&this.work(q,r.workId);if(!parent||w.parentId!==parent.id)fail('直接の子依頼にだけ補足できます');await this.actor(q,parent,r.id);}
