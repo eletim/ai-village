@@ -7,6 +7,10 @@ export function executionReceipt(r){
 }
 export function operationOutcome(name,v){
  const result=(phase,completed,reason,next,ok=true)=>({ok,phase,completed,reason,next});
+ if(name.startsWith('runtime-reset ')&&!['runtime-reset plan','runtime-reset get'].includes(name)){
+  const ok=v.state!=='blocked';
+  return result(v.state,v.state==='released',v.error||({held:'バックアップと配送保留を保存。強制時は進行中依頼の打ち切りを記録。停止・交換は未実施。',prepared:'対象runtimeを新slotへ採用。providerの実受付・応答は未検証。',released:'新規依頼用runtimeの保留を解除。旧業務の引継ぎ・再送は行いません。実受付は別です。'}[v.state]||'操作状態を確認してください。'),'runtime-reset get '+v.id+' で同じ操作を確認。成否不明の作成や入力を再送しないでください。',ok);
+ }
  if(name==='projects prepare-migration'){
   const prepared=v.workspaceMigration?.state==='prepared';
   return result(v.workspaceMigration?.state||'unknown',false,prepared?'ProjectのWorkspace準備を保存しました。既存Agentはまだ移行していません。':v.workspaceError||'Workspace準備を確認できません。','projects listで同じ移行操作を確認してください。既存Agentの停止・採用は別操作です。',prepared);
