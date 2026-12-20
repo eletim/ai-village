@@ -69,6 +69,7 @@ test('failed attempts stay review across pending-input and wait combinations unt
 });
 test('all work state/run/input/wait/review combinations obey guards and only documented edges',()=>{
  const permitted=graphEdges(readFileSync(new URL('../docs/work-state-contract.md',import.meta.url),'utf8'));
+ const declared=readFileSync(new URL('../server/state/work-contract.ts',import.meta.url),'utf8').split('export type ScopeState=')[1].split('export type ResultDelivery')[0];assert.deepEqual([...declared.matchAll(/kind:'([^']+)'/g)].map(m=>m[1]).sort(),['active','waiting','review','completed','withdrawn'].sort());
  let cases=0;
  for(const state of ['active','waiting','review','completed','withdrawn'])for(const outcome of ['normal','failed','interrupted','unconfirmed','queued','sent','running'])for(const input of ['none','attempted','fresh','handled'])for(const waiting of ['none','future','due','resolved'])for(const blocked of [false,true]){
   const n=node(state==='waiting'?{kind:state,waitIds:['wait']}:state==='completed'||state==='withdrawn'?{kind:state,reason:'closed'}:{kind:state,review:blocked?['ownership-review']:[]});
@@ -102,6 +103,7 @@ test('every declared run event is checked against every reachable state and forb
  assert.deepEqual([...source.matchAll(/Command<'([^']+)'/g)].map(m=>m[1]).sort(),Object.keys(events).sort());
  const q={...newRun('r','q','human').value,stateContract:6};const s=transitionRun(q,{type:'dispatch',...events.dispatch}).value;const r=transitionRun(s,{type:'input',...events.input}).value;const u=transitionRun(r,{type:'lost',...events.lost}).value;
  const states=[q,s,r,u,transitionRun(r,{type:'terminal',...events.terminal}).value,transitionRun(q,{type:'cancel',...events.cancel}).value];
+ const declaredStates=readFileSync(new URL('../server/state/run.ts',import.meta.url),'utf8').split('export type RunState =')[1].split('export type Fact')[0];assert.deepEqual([...declaredStates.matchAll(/kind:'([^']+)'/g)].map(m=>m[1]).sort(),states.map(r=>r.state.kind).sort());
  const allows={queued:['dispatch','dispatch-blocked','cancel-conversation-job','cancel'],sent:['transport-ack','input','lost','prelaunch-rejected','close-tracking'],running:['input-conflict','terminal','lost','supersede','close-tracking'],unconfirmed:['reconcile-observation','terminal'],ended:[],cancelled:[]};
  const doc=readFileSync(new URL('../docs/work-state-contract.md',import.meta.url),'utf8').split('## 実行')[1].split('## 保存')[0],edges=new Set([...doc.matchAll(/^\s*(\w+) --> (\w+):/gm)].map(m=>m[1]+'>'+m[2]));
  for(const state of states)for(const[type,value]of Object.entries(events)){
