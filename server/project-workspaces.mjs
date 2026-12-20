@@ -1,3 +1,4 @@
+import {verifyVillageStartup} from './startup-format.mjs';
 import {assertContractIdentity,assertSlotContract} from './contract-identity.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 const digest=s=>createHash('sha256').update(s).digest('hex');
@@ -21,8 +22,9 @@ export async function prepareProjectAgent(d,a){
  const p=d.project(a.projectId);
  const capability=await d.pmux(a,'project-workspace','identity');
  if(!capability.providers?.includes(a.provider)||a.launchProfile&&!capability.launchProfiles?.includes(a.provider))throw Error('Managed provider/profile capability unavailable; no legacy fallback');
- const b=await ensureProjectWorkspace(d,p,a);
  const body=d.connectionRules(a).startup5(),contractHash=digest(body);
+ verifyVillageStartup(body,contractHash);
+ const b=await ensureProjectWorkspace(d,p,a);
  const slotId=randomUUID();a.managedSlot={id:slotId,generation:slotId,bindingEndpoint:b.endpointId};a.workspaceId=b.workspaceId;
  await d.save();
  const s=await d.pmux(a,'project-workspace','prepare',JSON.stringify({villageId:p.workspaceOwner,projectId:p.id,slotId,agentId:a.id,generation:slotId,provider:a.provider,...(a.launchProfile?{launchProfile:a.launchProfile}:{}),name:a.name,cwd:a.cwd,contract:body,contractHash}));

@@ -60,8 +60,9 @@ if not re.fullmatch(r'ws-[A-Za-z0-9_-]+',ws) or provider not in ('claude','codex
 root=Path.home()/'.purplemux'/'workspaces'/ws
 p=root/(provider+'-prompt.md')
 if root.is_symlink() or p.is_symlink() or not p.is_file():raise ValueError('workspace prompt unavailable')
-blocks=re.findall(rb'<ai-village-instructions version="[12345]">.*?</ai-village-instructions>',p.read_bytes(),re.S)
-print(json.dumps({'verified':any(hashlib.sha256(b).hexdigest()==expected for b in blocks)}))
+body=p.read_bytes()
+blocks=re.findall(rb'<ai-village-instructions version="[12345]">.*?</ai-village-instructions>',body,re.S)
+print(json.dumps({'verified':len(blocks)==1 and body.count(b'<ai-village-instructions')==1 and hashlib.sha256(blocks[0]).hexdigest()==expected,'instructionsHash':hashlib.sha256(body).hexdigest()}))
 `;
 
 // New workshops use contract 4; existing 2/3 sessions keep their installed contract.
