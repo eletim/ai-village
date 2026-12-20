@@ -91,3 +91,42 @@ Full-suite timing/connection failures occurred when the OS inotify instance coun
 its configured 128 limit. This was observed, not inferred from test time alone. Releasing
 only owned successful test runtimes reduced it to 123; final rerun logs are kept separately.
 No global OS limit, production process or safety assertion was changed to make tests pass.
+
+## Review correction: asynchronous inventory races
+
+The first candidate (8b84074) checked new work/membership/registration only at entry to
+advance. A legitimate stop could save new work while awaited, and the reset still
+rotated ownership/adopted and returned prepared. The earlier pre-entry late-work test
+missed this. The secretary's reproduction was accepted; production was not changed.
+
+Regression matrix uses two members and injects open work, top-level registration,
+nested connection changes, or Agent addition at five boundaries: first stop await,
+prepare await, adopt await, rotation persist, final prepared persist (20 cases).
+Three additional cases exercise the real adoption implementation with mocked external
+transport: after workspace creation, after slot preparation, and inside adoption save.
+Assertions cover blocked/reason, no next stop/adoption, preserved incoming input and
+external receipts, and no second creation on retry. These are controlled fixtures,
+not real provider-failure claims. The same new tests fail on the old product source.
+
+Reproduce without live inputs:
+`node --test tests/runtime-reset.test.js tests/stopped-runtime-adoption.test.js tests/project-workspaces.test.js tests/project-migration.test.js`
+
+Initial failing output and revised results are retained under
+`/tmp/village-reinit-20261221/revision-baseline-races.log` and the revision logs.
+Previous isolated native evidence remains historical evidence for the original
+candidate; it is not relabelled as native execution of this correction.
+
+During this correction's full-suite run, the HTTP adoption rejection test detected a
+new regression: the existing third argument `{human:true}` was mistaken for the new
+internal boundary callback (500 instead of the required reasoned 409). The correction
+preserves that existing argument and carries the internal check separately. The same
+HTTP test then passed end-to-end; the failed run remains in `revision-node-all.log` and
+`revision-http-recheck.log`. No expectation or protection was relaxed.
+
+The separately composed PurpleMux main candidate is PR131, cherry-pick
+61b2727b from PR130 onto f054b1be. Its stable patch ID equals PR130; no conflict edit
+or prior PR125–128 content is included. Production build passes. The composed full
+suite has 667 passes and 8 failures; all eight reproduce on unchanged main (six status
+mock, one child-session mock, one provider launch expectation). The deployment tree
+and composed main tree retain the known nine-file difference from PR125–128. This is
+not a claim of deployment/main tree equality or remote/Claude native coverage.

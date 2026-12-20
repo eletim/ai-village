@@ -11,7 +11,7 @@ reset: cleanup requires separate ownership review.
 stateDiagram-v2
   [*] --> held: prepare / current inventory + backup + dispatch fence
   held --> prepared: advance / all formal stops and same-Agent adoptions proven
-  held --> blocked: failed or uncertain step
+  held --> blocked: failed/uncertain step or changed inventory
   blocked --> prepared: advance / inspect saved receipts and complete remaining steps
   blocked --> blocked: unresolved ownership or creation
   prepared --> released: explicit resume / ownership unchanged and no new pending work
@@ -20,6 +20,24 @@ stateDiagram-v2
 Within advance, each member has durable stages `held → stopping → stopped → adopting
 → adopted`. `stopping` without confirmed stop evidence and `adopting` without a receipt
 stay blocked. No timeout replays an external operation.
+
+The same synchronous invariant is checked after asynchronous operations, before each
+next stop/prepare/adoption, inside the owner-rotation and adoption save boundaries,
+and before returning `prepared`. It compares the current Agent set and a detached
+registration snapshot (including nested connection settings), open work, and new
+pending/unknown execution. A change returns `blocked` with its reason. An in-flight
+external operation cannot be undone: its stop proof or created workspace/slot/candidate
+receipt is saved first. No subsequent effect or adoption commit is authorized by that
+receipt alone. A created candidate stays recorded and fenced for inspection, not
+silently retried. Normal Agent addition/settings changes are subject to the same checks.
+
+The adoption implementation accepts an internal synchronous boundary check from reset;
+this is not a new public flag or operation. Managed workspace creation records its
+receipt before checking again, then checks before slot creation; slot receipts survive
+a conflict before the final adoption commit. Whole-Project rotation validates all
+bindings before changing any owner. Final `prepared` and release also recheck the
+inventory. Recovery reuses saved preparation/stop/adoption evidence rather than
+repeating an operation whose result is unknown.
 
 Inventory lists all open requests, pending inbox, children, waits, undelivered outputs,
 queued runs and unknown execution. There are exactly two business-scope policies:

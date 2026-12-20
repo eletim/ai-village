@@ -34,3 +34,22 @@ test('explicit force records withdrawal, cancels only unsent, preserves unknown 
  const m=o.members.find(m=>m.id===a.id),stored=d.data.runtimeResets[0].members.find(m=>m.id===a.id);Object.assign(a,{agentModel:{intent:'stop',observation:{connected:true,process:'absent'}},terminatedAt:new Date().toISOString(),ownedProcesses:[{pid:123,start:'42'}],processVerification:{remainingOwned:0,trackedProcesses:1}});stored.stage='stopped';stored.stopProof={verified:true};assert.ok(endedProjectHistory(d.data,a).some(x=>x.id===r.id&&x.kind==='unconfirmed'));
 });
 test('new work after inventory cannot silently continue or be force-withdrawn',async t=>{const {d}=await fixture(t);const o=await prep(d);d.data.requests.push({id:'late',requestGraph:{nodes:[{id:'late-work',state:{kind:'active'}}]}});assert.match((await advanceReset(d,o.id)).error,/New work\/input/);assert.equal(d.stops,0);assert.equal(d.data.requests[0].requestGraph.nodes[0].state.kind,'active');});
+
+// Inject mutations after awaited operations, not just before advance starts.
+for(const boundary of ['stop','prepare','adopt','rotation-persist','final-persist'])for(const mutation of ['work','registration','nested-registration','membership'])test(`advance fences ${mutation} arriving during ${boundary}, preserves receipts`,async t=>{
+ const {d,a,p}=await fixture(t),second={...structuredClone(a),id:'agent-0002',workspaceId:'ws-second'};d.data.agents.push(second);d.agent=id=>d.data.agents.find(a=>a.id===id);
+ d.stop=async id=>{d.stops++;Object.assign(d.agent(id),{agentModel:{intent:'stop',observation:{connected:true,process:'absent'}},terminatedAt:new Date().toISOString(),ownedProcesses:[{pid:12345,start:'42'}],processVerification:{remainingOwned:0,trackedProcesses:1}});};
+ d.prepareRuntime=async id=>{d.agent(id).metadataRevision++;};
+ d.adoptRuntime=async(id,x)=>{d.adopts++;const a=d.agent(id),rec={operationId:x.operationId,newRuntime:{workspaceId:'new-'+id,managedSlot:{id:'slot-'+id}}};Object.assign(a,rec.newRuntime);(a.runtimeMigrations||=[]).push(rec);return rec;};
+ const o=await prepareReset(d,{operationId:'operation-reset-0001',planHash:resetPlan(d).planHash,reason:'force race',force:true});let injected=false;
+ const inject=()=>{if(injected)return;injected=true;if(mutation==='work')d.data.requests.push({id:'late',requestGraph:{nodes:[{id:'late-work',state:{kind:'active'},inbox:[{id:'late-input',text:'keep'}]}]}});else if(mutation==='registration')second.cwd='/changed-during-await';else if(mutation==='nested-registration')second.connection.connectionType='ssh';else d.data.agents.push({...structuredClone(second),id:'new-agent'});};
+ if(['final-persist','rotation-persist'].includes(boundary)){const persist=d.persist;d.persist=async f=>{if(d.data.runtimeResets[0].members.every(m=>m.stage===(boundary==='final-persist'?'adopted':'stopped')))inject();return persist(f);};}
+ else{const key={stop:'stop',prepare:'prepareRuntime',adopt:'adoptRuntime'}[boundary],original=d[key];d[key]=async(...args)=>{const result=await original(...args);inject();return result;};}
+ const result=await advanceReset(d,o.id);assert.equal(injected,true);assert.equal(result.state,'blocked');assert.match(result.error,/New work\/input|registration changed|membership changed/);
+ if(boundary==='stop'){assert.equal(d.stops,1);assert.equal(d.adopts,0);assert.equal(p.workspaceOwner,'owner-old');assert.equal(result.members[0].stage,'stopped');assert.ok(result.members[0].stopProof);}
+ if(boundary==='prepare')assert.equal(d.adopts,0);
+ if(boundary==='rotation-persist'){assert.equal(d.adopts,0);assert.equal(p.workspaceOwner,'owner-old');}
+ if(boundary==='adopt'){assert.equal(d.adopts,1);assert.equal(result.members[0].stage,'adopted');assert.ok(result.members[0].newRuntime);}
+ if(mutation==='work')assert.deepEqual(d.data.requests[0].requestGraph.nodes[0],{id:'late-work',state:{kind:'active'},inbox:[{id:'late-input',text:'keep'}]});
+ const counts=[d.stops,d.adopts];assert.equal((await advanceReset(d,o.id)).state,'blocked');assert.deepEqual([d.stops,d.adopts],counts);
+});

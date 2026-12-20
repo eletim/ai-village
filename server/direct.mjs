@@ -354,16 +354,16 @@ export class DirectAgents {
   advanceReset(id){return advanceReset(this,id);}
   resumeReset(id){return resumeReset(this,id);}
   async prepareProjectMigration(id,x){return prepareProjectMigration(this,id,x);}
-  async prepareRuntime(id,x){
+  async prepareRuntime(id,x,resetBoundary=()=>{}){
     if(!x||typeof x.operationId!=='string'||! /^[\w-]{8,100}$/.test(x.operationId)||!Number.isInteger(x.revision)||Object.keys(x).some(k=>!['operationId','revision'].includes(k)))fail('prepare-runtimeの入力が不正です',400);
     return this.locked(id,()=>this.persist(async()=>{
-      const a=this.writableAgent(this.agent(id));
+      resetBoundary();const a=this.writableAgent(this.agent(id));
       if(a.runtimeUpgrade?.operationId===x.operationId){if(a.runtimeUpgrade.revision!==x.revision)fail('operationIdの再利用です');return structuredClone(a.runtimeUpgrade);}
       if((a.metadataRevision||0)!==x.revision)fail('Agentが更新されています。再読込してください');
       if(a.initialInput){
-       const observed=await initialInputObservation(this,a);
+       const observed=await initialInputObservation(this,a);resetBoundary();
        if(!observed?.snapshot?.initialInputReady||this.data.runs.some(r=>r.agentId===id&&['sent','running'].includes(modelOf(r).state.kind)))fail('初回起動の未実施を確認できません。statusで再観測してください');
-       await this.installInstructions(a);
+       resetBoundary();await this.installInstructions(a);resetBoundary();
        if(a.inputEnvelope.mode!=='startup-v2')fail('未起動workspaceの契約を配置できません。接続・書込権限を確認してください');
        a.runtimeUpgrade={state:'initial-ready',operationId:x.operationId,revision:x.revision,at:now()};
        a.metadataRevision=(a.metadataRevision||0)+1;await this.save();return structuredClone(a.runtimeUpgrade);
@@ -371,13 +371,13 @@ export class DirectAgents {
       a.runtimeUpgrade={state:'prepared',operationId:x.operationId,revision:x.revision,at:now()};a.metadataRevision=(a.metadataRevision||0)+1;await this.save();return structuredClone(a.runtimeUpgrade);
     }));
   }
-  async adoptRuntime(id,x){
+  async adoptRuntime(id,x,_context,resetBoundary=()=>{}){
     if(!x||typeof x.operationId!=='string'||! /^[\w-]{8,100}$/.test(x.operationId)||!Number.isInteger(x.revision)||typeof x.handover!=='string'||!x.handover.trim()||x.handover.length>30000||Object.keys(x).some(k=>!['operationId','revision','handover','preserveClosedHistory','preserveEndedHistory'].includes(k)))fail('同じAgentのセッション交換にはoperationId/revision/handoverを指定してください。別Agentとの交換は廃止しました',400);
     if(x.preserveClosedHistory!==undefined&&x.preserveClosedHistory!==true)fail('preserveClosedHistoryはtrueのみ指定できます',400);
     if(x.preserveEndedHistory!==undefined&&(x.preserveEndedHistory!==true||x.preserveClosedHistory))fail('preserveEndedHistoryは単独のtrueのみ指定できます',400);
     const payload=JSON.stringify(x);
     return this.locked('projects',()=>this.locked(id,async()=>{
-      const a=this.agent(id),old=a.runtimeMigrations?.find(m=>m.operationId===x.operationId);
+      resetBoundary();const a=this.agent(id),old=a.runtimeMigrations?.find(m=>m.operationId===x.operationId);
       if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old);}
       const pending=a.runtimeUpgrade;
       if(pending?.candidate){if(pending.operationId!==x.operationId||pending.payload!==payload)fail('先行するセッション準備の結果を確認してください。新しく作成しません');return structuredClone(pending);}
@@ -388,7 +388,7 @@ export class DirectAgents {
       const preservedHistory=x.preserveClosedHistory?closedRuntimeHistory(this.data,a):null;
       const blocker=this.runtimeAdoptionBlockers(a).find(b=>!(endedHistory&&b.code==='unresolved-runs')&&(!preservedHistory||!['unsupported-connection','unresolved-runs'].includes(b.code)));if(blocker)fail(blocker.message);
       const workshop=this.data.workshops.find(w=>w.id===a.workshopId);
-      if(!preservedHistory)await this.checkCapability(a,'initialCodexLaunch');
+      if(!preservedHistory)await this.checkCapability(a,'initialCodexLaunch');resetBoundary();
       const proof=JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName]);
       const absent=async()=>{
         const checkTabs=async()=>{const {tabs}=await this.pmux(a,'tab','list','-w',a.workspaceId);
@@ -398,7 +398,7 @@ export class DirectAgents {
         if(p.absent!==true||p.checked!==a.ownedProcesses.length)fail('管理対象だった旧プロセスの不在を確認できません');
         await checkTabs();
       };
-      await absent();
+      await absent();resetBoundary();
       if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName]))fail('交換前の所有条件が変更されています');
       const registration=()=>JSON.stringify([a.id,a.projectId,a.workshopId,a.connection,a.cwd,a.provider,a.launchProfile,a.location]);
       const originalRegistration=registration();
@@ -407,9 +407,9 @@ export class DirectAgents {
       if(candidate.villageConnection)candidate.villageConnection.rulesAgentId=id;
       assertContractIdentity(candidate);
       bindAgent(candidate);agentChange(candidate,{type:'start',actor:'human'});
-      await this.persist(async()=>{a.runtimeUpgrade={state:'creating',operationId:x.operationId,payload,revision:x.revision,at:now(),candidate};a.metadataRevision=(a.metadataRevision||0)+1;await this.save();});
+      await this.persist(async()=>{resetBoundary();a.runtimeUpgrade={state:'creating',operationId:x.operationId,payload,revision:x.revision,at:now(),candidate};a.metadataRevision=(a.metadataRevision||0)+1;await this.save();});
       try{
-        if(a.managedSlot||projectManaged(this.data.projects.find(p=>p.id===a.projectId))){await prepareProjectAgent(this,candidate);}else{
+        resetBoundary();if(a.managedSlot||projectManaged(this.data.projects.find(p=>p.id===a.projectId))){await prepareProjectAgent(this,candidate,resetBoundary);}else{
         const ws=await this.pmux(candidate,'workspace','create','--cwd',candidate.cwd,'--name',`AI村 ${a.name} · ${id} · session ${a.metadataRevision}`);
         if(!ws.id||!ws.initialTab?.tabId)throw Error('workspaceの作成受付を確認できません');
         await this.persist(async()=>{Object.assign(candidate,{workspaceId:ws.id,initialTabId:ws.initialTab.tabId});await this.save();});
@@ -437,13 +437,14 @@ export class DirectAgents {
         }
         }
         const preparedCandidate=JSON.stringify(candidate);
-        await absent();
+        await absent();resetBoundary();
         if(registration()!==originalRegistration)throw Error('交換中にAgentの登録・接続条件が変化しました');
         if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName])||!currentRuntimeWorkplaceAllowed(a,this.data.workshops.find(w=>w.id===a.workshopId)))throw Error('交換前の所有・接続条件が変化しました');
         if(preservedHistory&&JSON.stringify(closedRuntimeHistory(this.data,a))!==JSON.stringify(preservedHistory))throw Error('旧履歴が更新されています');
         if(endedHistory&&JSON.stringify(endedProjectHistory(this.data,a,{preserveQueued}))!==JSON.stringify(endedHistory))throw Error('旧履歴が更新されています');
         assertContractIdentity(candidate);
         return await this.persist(async()=>{
+          resetBoundary();
           if(registration()!==originalRegistration||!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName])||!currentRuntimeWorkplaceAllowed(a,this.data.workshops.find(w=>w.id===a.workshopId)))throw Error('保存直前に交換の所有・登録条件が変化しました');
           if(JSON.stringify(candidate)!==preparedCandidate)throw Error('保存直前に検証済み候補契約が変化しました');
           assertContractIdentity(candidate);
