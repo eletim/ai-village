@@ -9,7 +9,7 @@ import {observeAuthentication} from './authentication-observation.mjs';
 import {startupReview} from './startup-review.mjs';
 import {closedRuntimeHistory} from './closed-runtime-history.mjs';
 import {projectManaged,ensureProjectWorkspace,prepareProjectAgent,releaseProjectShell,syncProjectNames,syncAgentName,recordProjectProcesses} from './project-workspaces.mjs';
-import {verifyPaneOwnerScript} from './processes.mjs';
+import {verifyPaneOwnerScript,verifyUnusedShellScript} from './processes.mjs';
 import {transferWorkPlan,transferWork,endMonitorPlan,endMonitor} from './work-management.mjs';
 import {recordStopObservation} from './agent-lifecycle.mjs';
 import {reconcileRuntimeStop} from './reconcile-runtime-stop.mjs';
@@ -373,6 +373,12 @@ export class DirectAgents {
       a.runtimeUpgrade={state:'prepared',operationId:x.operationId,revision:x.revision,at:now()};a.metadataRevision=(a.metadataRevision||0)+1;await this.save();return structuredClone(a.runtimeUpgrade);
     }));
   }
+  async reconcileRuntimeAdoption(id,x){
+    if(!x||typeof x.operationId!=='string'||! /^[\w-]{8,100}$/.test(x.operationId)||!Number.isInteger(x.revision)||typeof x.adoptionOperationId!=='string'||Object.keys(x).some(k=>!['operationId','revision','adoptionOperationId'].includes(k)))fail('operationId/revision/adoptionOperationIdが必要です',400);
+    const a=this.agent(id),u=a.runtimeUpgrade;
+    if(!u?.candidate||u.operationId!==x.adoptionOperationId||!u.payload)fail('保存済みの交換候補がありません');
+    return this.adoptRuntime(id,JSON.parse(u.payload),{reconcile:x});
+  }
   async adoptRuntime(id,x,_context,resetBoundary=()=>{}){
     if(!x||typeof x.operationId!=='string'||! /^[\w-]{8,100}$/.test(x.operationId)||!Number.isInteger(x.revision)||typeof x.handover!=='string'||!x.handover.trim()||x.handover.length>30000||Object.keys(x).some(k=>!['operationId','revision','handover','preserveClosedHistory','preserveEndedHistory'].includes(k)))fail('同じAgentのセッション交換にはoperationId/revision/handoverを指定してください。別Agentとの交換は廃止しました',400);
     if(x.preserveClosedHistory!==undefined&&x.preserveClosedHistory!==true)fail('preserveClosedHistoryはtrueのみ指定できます',400);
@@ -382,9 +388,11 @@ export class DirectAgents {
       resetBoundary();const a=this.agent(id),old=a.runtimeMigrations?.find(m=>m.operationId===x.operationId);
       if(old){if(old.payload!==payload)fail('operationIdの再利用です');return structuredClone(old);}
       const pending=a.runtimeUpgrade;
-      if(pending?.candidate){if(pending.operationId!==x.operationId||pending.payload!==payload)fail('先行するセッション準備の結果を確認してください。新しく作成しません');return structuredClone(pending);}
+      const reconcile=_context?.reconcile;
+      if(pending?.candidate){if(pending.operationId!==x.operationId||pending.payload!==payload)fail('先行するセッション準備の結果を確認してください。新しく作成しません');if(!reconcile)return structuredClone(pending);}
+      if(reconcile&&(!pending?.candidate?.managedSlot||!pending.candidate.initialInput||pending.candidate.initialInput.runId||reconcile.revision!==a.metadataRevision))fail('未起動の管理候補だけを照合できます');
       this.writableAgent(a);
-      if((a.metadataRevision||0)!==x.revision)fail('Agentが更新されています。状態を再確認してください');
+      if((a.metadataRevision||0)!==x.revision+(reconcile?1:0))fail('Agentが更新されています。状態を再確認してください');
       const preserveQueued=x.preserveEndedHistory&&a.runtimeUpgrade?.state==='prepared';
       const endedHistory=x.preserveEndedHistory?endedProjectHistory(this.data,a,{preserveQueued}):null;
       const preservedHistory=x.preserveClosedHistory?closedRuntimeHistory(this.data,a):null;
@@ -404,14 +412,21 @@ export class DirectAgents {
       if(!stoppedRuntimeEvidence(a)||proof!==JSON.stringify([a.ownedProcesses,a.processVerification,a.terminatedAt,a.workspaceId,a.tabId,a.sessionName]))fail('交換前の所有条件が変更されています');
       const registration=()=>JSON.stringify([a.id,a.projectId,a.workshopId,a.connection,a.cwd,a.provider,a.launchProfile,a.location]);
       const originalRegistration=registration();
-      const candidate={id:a.id,name:a.name,location:a.location,projectId:a.projectId,workshopId:a.workshopId,connection:structuredClone(a.connection),cwd:a.cwd,provider:a.provider,...(a.launchProfile?{launchProfile:structuredClone(a.launchProfile)}:{}),...(a.villageConnection?{villageConnection:structuredClone(a.villageConnection)}:{})};
+      const candidate=reconcile?structuredClone(pending.candidate):{id:a.id,name:a.name,location:a.location,projectId:a.projectId,workshopId:a.workshopId,connection:structuredClone(a.connection),cwd:a.cwd,provider:a.provider,...(a.launchProfile?{launchProfile:structuredClone(a.launchProfile)}:{}),...(a.villageConnection?{villageConnection:structuredClone(a.villageConnection)}:{})};
+      if(reconcile&&JSON.stringify([candidate.id,candidate.projectId,candidate.workshopId,candidate.connection,candidate.cwd,candidate.provider,candidate.launchProfile,candidate.location])!==originalRegistration)fail('保存候補の登録条件が変わっています');
       // A new contract must name the retained Agent, never a historical rules alias.
       if(candidate.villageConnection)candidate.villageConnection.rulesAgentId=id;
       assertContractIdentity(candidate);
-      bindAgent(candidate);agentChange(candidate,{type:'start',actor:'human'});
-      await this.persist(async()=>{resetBoundary();a.runtimeUpgrade={state:'creating',operationId:x.operationId,payload,revision:x.revision,at:now(),candidate};a.metadataRevision=(a.metadataRevision||0)+1;await this.save();});
+      if(!reconcile){bindAgent(candidate);agentChange(candidate,{type:'start',actor:'human'});
+      await this.persist(async()=>{resetBoundary();a.runtimeUpgrade={state:'creating',operationId:x.operationId,payload,revision:x.revision,at:now(),candidate};a.metadataRevision=(a.metadataRevision||0)+1;await this.save();});}
       try{
-        resetBoundary();if(a.managedSlot||projectManaged(this.data.projects.find(p=>p.id===a.projectId))){await prepareProjectAgent(this,candidate,resetBoundary);}else{
+        resetBoundary();if(reconcile){
+          const slot=await this.verifyManagedContract(candidate);
+          if(slot.launchId||slot.state!=='ready'||slot.shell?.tabId!==candidate.tabId||slot.shell?.sessionName!==candidate.sessionName)throw Error('候補shellの未起動を確認できません');
+          const observed=await initialInputObservation(this,candidate);
+          const shell=JSON.parse(await this.execute(candidate,['python3','-c',verifyUnusedShellScript,candidate.sessionName,JSON.stringify(slot.shell)]));
+          if(!observed?.snapshot?.initialInputReady||shell.unused!==true)throw Error('候補shellの未使用・プロセス世代を確認できません');
+        }else if(a.managedSlot||projectManaged(this.data.projects.find(p=>p.id===a.projectId))){await prepareProjectAgent(this,candidate,resetBoundary);}else{
         const ws=await this.pmux(candidate,'workspace','create','--cwd',candidate.cwd,'--name',`AI村 ${a.name} · ${id} · session ${a.metadataRevision}`);
         if(!ws.id||!ws.initialTab?.tabId)throw Error('workspaceの作成受付を確認できません');
         await this.persist(async()=>{Object.assign(candidate,{workspaceId:ws.id,initialTabId:ws.initialTab.tabId});await this.save();});
@@ -455,6 +470,7 @@ export class DirectAgents {
           const fields=o=>Object.fromEntries(keys.filter(k=>o[k]!==undefined).map(k=>[k,structuredClone(o[k])]));
           const reset=this.data.runtimeResets?.find(o=>o.members.some(m=>m.id===id&&m.stage==='adopting'));
           const record={...(reset?{resetOperationId:reset.id}:{}),...(endedHistory?{endedProjectHistory:endedHistory}:{}),...(preservedHistory?{preservedHistory}:{}),operationId:x.operationId,payload,at:now(),agentId:id,generation:a.metadataRevision,oldRuntime:fields(a),newRuntime:fields(candidate),handover:x.handover,closedExecutions:closedExecutionRecords(this.data,id),requestContexts:this.data.requests.flatMap(q=>q.requestGraph.nodes.filter(w=>w.assignee===id).map(w=>({humanRequestId:q.id,workId:w.id})))};
+          if(reconcile)record.reconciliation=structuredClone(reconcile);
           for(const key of keys)delete a[key];Object.assign(a,fields(candidate));a.agentModel=candidate.agentModel;a.nativeTurns=[];delete a.error;delete a.steerTarget;
           a.runtimeUpgrade={state:'adopted',operationId:x.operationId};(a.runtimeMigrations||=[]).push(record);await this.save();return structuredClone(record);
         });
