@@ -35,7 +35,7 @@ export async function verifyLegacyWorkspacesAbsent(d,p){
 // Sent/running and any queued transport evidence still block the exchange.
 export function endedProjectHistory(data,a,{preserveQueued=false}={}){
  const p=data.projects.find(p=>p.id===a.projectId);
- if(p?.workspaceMode!=='project'||!p.workspaceMigration)fail('明示準備したProject移行だけに使用できます');
+ if(p?.workspaceMode!=='project'||(!p.workspaceMigration&&!(a.managedSlot&&a.runtimeUpgrade?.state==='prepared')))fail('明示準備したProject移行または管理Agentのセッション交換だけに使用できます');
  const runs=data.runs.filter(r=>r.agentId===a.id);
  const reset=data.runtimeResets?.find(o=>o.force&&o.state!=='released'&&o.members.some(m=>m.id===a.id&&['stopped','adopting'].includes(m.stage)&&m.stopProof&&m.oldRuntime.workspaceId===a.workspaceId)&&stoppedRuntimeEvidence(a));
  const stoppedUnknown=r=>reset&&reset.oldRunIds.includes(r.id)&&r.runModel?.state.kind==='unconfirmed'&&!data.requests.some(q=>(q.requestGraph?.nodes||[]).some(w=>w.assignee===a.id&&!['completed','withdrawn'].includes(w.state.kind)));

@@ -6,6 +6,7 @@ import {contractIdentity,assertContractIdentity,assertSlotContract} from './cont
 import {prepareProjectMigration,endedProjectHistory} from './project-migration.mjs';
 import {discoverTerminalHosts,terminalLink} from './terminal-links.mjs';
 import {observeAuthentication} from './authentication-observation.mjs';
+import {startupReview} from './startup-review.mjs';
 import {closedRuntimeHistory} from './closed-runtime-history.mjs';
 import {projectManaged,ensureProjectWorkspace,prepareProjectAgent,releaseProjectShell,syncProjectNames,syncAgentName,recordProjectProcesses} from './project-workspaces.mjs';
 import {verifyPaneOwnerScript} from './processes.mjs';
@@ -818,8 +819,9 @@ export class DirectAgents {
         s={alive:false,cliState:'inactive'};
       }
       const snapshot=await this.runtime(a,s);
-      let setupRequired=false;
-      if(s.alive&&(!s.agentSessionId||!snapshot.available)){const capture=await this.observationPmux(a,'tab','capture','-w',a.workspaceId,a.tabId);setupRequired=/Do you trust|trust this|trust the contents/i.test(capture.content||'');}
+      let review=null;
+      if(s.alive&&(!s.agentSessionId||!snapshot.available)){const capture=await this.observationPmux(a,'tab','capture','-w',a.workspaceId,a.tabId);review=startupReview(capture.content||'');}
+      const setupRequired=!!review;
       const authentication=await observeAuthentication(this,a,snapshot,s);
       const launching=this.data.runs.find(r=>r.agentId===a.id&&r.initialLaunch&&r.runModel?.state.kind==='sent');
       let startupProgress=false;
@@ -837,9 +839,10 @@ export class DirectAgents {
       a.error=null;applyExecutionObservation(a,snapshot,s,{host,freshClaude,setupRequired,previousSession:a.observedSessionId});a.executionObservation.startupProgress=startupProgress;a.executionObservation.startupRunId=startupProgress?launching.id:null;a.executionObservation.startupExpiresAt=startupProgress?Date.parse(launching.dispatchAttemptedAt)+STARTUP_DISPLAY_WINDOW_MS:0;
       a.modelInfo=sessionModel(snapshot,s);
       a.setupRequired=setupRequired;
+      a.startupReview=review;
       const latest=snapshot.turns.at(-1);
       const observation=a.agentModel.observation;
-      if(a.setupRequired)a.error='作業場所の信頼確認が必要です。PurpleMuxで確認してください。';
+      if(a.setupRequired)a.error=review.message;
       a.currentAction=agentControls(a).activityState==='busy'&&s.currentAction?.toolName?s.currentAction.toolName+': '+(s.currentAction.summary||''):null;
       if(snapshot.available){
         // Preserve completed output from previous sessions for Agent view revisions.
