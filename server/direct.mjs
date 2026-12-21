@@ -12,6 +12,7 @@ import {projectManaged,ensureProjectWorkspace,prepareProjectAgent,releaseProject
 import {verifyPaneOwnerScript} from './processes.mjs';
 import {transferWorkPlan,transferWork,endMonitorPlan,endMonitor} from './work-management.mjs';
 import {recordStopObservation} from './agent-lifecycle.mjs';
+import {reconcileRuntimeStop} from './reconcile-runtime-stop.mjs';
 import {publicAgentState} from './agent-presentation.mjs';
 import {hostKey} from './host-events.mjs';
 import {needsStopIntent} from './agent-stop-check.mjs';
@@ -975,6 +976,7 @@ export class DirectAgents {
     await Promise.allSettled([...this.flow.dispatching.values()]);
   }
 
+  reconcileRuntimeStop(id,x){return reconcileRuntimeStop(this,id,x);}
   async stop(id,{requireProcessEvidence=true}={}){return this.locked(id,async()=>{
     const a=this.agent(id);if(agentControls(a).state==='terminated'&&!requireProcessEvidence)return a;
     if(!a.tabId)fail('tab識別情報がないため、PurpleMuxで確認してください');
