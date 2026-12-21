@@ -23,7 +23,8 @@ export async function reconcileRuntimeStop(d,id,x){
  return d.locked(id,async()=>{
   const a=d.writableAgent(d.agent(id));
   if(a.stopReconciliation?.operationId===x.operationId){if(a.stopReconciliation.revision!==x.revision)fail('operationIdの再利用です');return structuredClone(a.stopReconciliation);}
-  if((a.metadataRevision||0)!==x.revision||a.agentModel?.intent!=='stop'||a.runtimeUpgrade?.state!=='prepared'||!a.managedSlot||a.ownedProcesses)fail('明示準備・停止依頼済みで所有記録のない管理Agentだけを照合できます');
+  const absentObservation=a.agentModel?.observation?.connected===true&&a.agentModel.observation.process==='absent';
+  if((a.metadataRevision||0)!==x.revision||(a.agentModel?.intent!=='stop'&&!absentObservation)||a.runtimeUpgrade?.state!=='prepared'||!a.managedSlot||a.ownedProcesses)fail('明示準備済みで停止依頼または不在観測がある、所有記録のない管理Agentだけを照合できます');
   const runs=d.data.runs.filter(r=>r.agentId===id);
   if(runs.some(r=>!['ended','cancelled'].includes(r.runModel?.state.kind)))fail('未終了の入力があります');
   const r=runs.find(r=>r.id===a.launchReceipt?.operationId),p=d.project(a.projectId);
@@ -40,7 +41,7 @@ export async function reconcileRuntimeStop(d,id,x){
   return d.persist(async()=>{
    a.ownedProcesses=owned;a.processVerification={remainingOwned:0,trackedProcesses:owned.length};
    recordStopObservation(a,a.processVerification,new Date().toISOString());a.error=null;
-   a.stopReconciliation={operationId:x.operationId,revision:x.revision,launchId:r.id,at:new Date().toISOString(),state:'stopped',evidence:structuredClone(e)};
+   a.stopReconciliation={operationId:x.operationId,revision:x.revision,launchId:r.id,at:a.terminatedAt,state:'stopped',workspaceId:a.workspaceId,tabId:a.tabId,sessionName:a.sessionName,generation:a.managedSlot.generation,evidence:structuredClone(e)};
    a.metadataRevision=(a.metadataRevision||0)+1;await d.save();return structuredClone(a.stopReconciliation);
   });
  });
