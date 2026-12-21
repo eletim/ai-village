@@ -35,7 +35,8 @@ export async function verifyLegacyWorkspacesAbsent(d,p){
 // Sent/running and any queued transport evidence still block the exchange.
 export function endedProjectHistory(data,a,{preserveQueued=false}={}){
  const p=data.projects.find(p=>p.id===a.projectId);
- if(p?.workspaceMode!=='project'||(!p.workspaceMigration&&!(a.managedSlot&&a.runtimeUpgrade?.state==='prepared')))fail('明示準備したProject移行または管理Agentのセッション交換だけに使用できます');
+ let pendingExchange=false;try{const u=a.runtimeUpgrade,x=JSON.parse(u?.payload||'null');pendingExchange=!!u?.candidate&&u.candidate.id===a.id&&x?.operationId===u.operationId&&x?.preserveEndedHistory===true;}catch{}
+ if(p?.workspaceMode!=='project'||(!p.workspaceMigration&&!(a.managedSlot&&(a.runtimeUpgrade?.state==='prepared'||pendingExchange))))fail('明示準備したProject移行または管理Agentのセッション交換だけに使用できます');
  const runs=data.runs.filter(r=>r.agentId===a.id);
  const reset=data.runtimeResets?.find(o=>o.force&&o.state!=='released'&&o.members.some(m=>m.id===a.id&&['stopped','adopting'].includes(m.stage)&&m.stopProof&&m.oldRuntime.workspaceId===a.workspaceId)&&stoppedRuntimeEvidence(a));
  const stoppedUnknown=r=>reset&&reset.oldRunIds.includes(r.id)&&r.runModel?.state.kind==='unconfirmed'&&!data.requests.some(q=>(q.requestGraph?.nodes||[]).some(w=>w.assignee===a.id&&!['completed','withdrawn'].includes(w.state.kind)));
