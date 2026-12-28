@@ -12,7 +12,7 @@ async function fixture(t){
  const present=new Set(['a','b']),closed=[],calls=[];let offline='';
  const remote=async(args,host,id)=>{
   calls.push([id,args[0],args[2]]);if(id===offline)throw Error('offline fixture');
-  if(args[0]==='python3')return JSON.stringify(args[2].includes('root=pane')?[{pid:123,start:'1'}]:{remainingOwned:0});
+  if(args[0]==='python3')return JSON.stringify(args[2].includes('matches')?{matches:true}:args[2].includes('root=pane')?[{pid:123,start:'1'}]:{remainingOwned:0,trackedProcesses:1});
   if(args[2]==='list')return JSON.stringify({tabs:present.has(id)?[{tabId:id,sessionName:'session-'+id}]:[]});
   if(args[2]==='close'){present.delete(id);closed.push(id);return 'ok';}throw Error('Unexpected remote call');
  };
@@ -89,6 +89,7 @@ test('individual deletion preserves project, other agents and history; CLI retry
  const {VillageOperations}=await import('../server/operations.mjs');
  const f=await fixture(t),a=f.d.agent('a');a.agentModel.observation={connected:true,process:'alive',activity:'idle',canSteer:false};await f.d.save();
  const ops=new VillageOperations({dir:f.d.dir},null,{direct:f.d});
+ a.ownedProcesses=[{pid:123,start:'1'}];
  const args=['agents','delete','a',JSON.stringify({operationId:'delete-single-agent',revision:0})];
  const first=await ops.execute(args);assert.equal(first.ok,true);assert.equal(first.result.status,'deleted');
  assert.deepEqual((await ops.execute(args)).result,first.result);assert.deepEqual(f.closed,['a']);
@@ -98,22 +99,21 @@ test('individual deletion preserves project, other agents and history; CLI retry
  const restoredOps=new VillageOperations({dir:restored.dir},null,{direct:restored});assert.deepEqual((await restoredOps.execute(args)).result,first.result);
  assert.deepEqual(f.closed,['a']);
 });
-test('individual deletion rejects busy, stale revision and active requests before stopping',async t=>{
+test('individual deletion rejects stale revision and active requests before stopping',async t=>{
  const f=await fixture(t),a=f.d.agent('a'),x={operationId:'delete-single-agent',revision:0};
- await assert.rejects(f.d.deleteAgent('a',x),/待機/);
  a.agentModel.observation={connected:true,process:'alive',activity:'idle',canSteer:false};
  await assert.rejects(f.d.deleteAgent('a',{...x,revision:1}),/更新/);
  f.d.data.requests.push({id:'unfinished',requestGraph:{nodes:[{assignee:'a',state:{kind:'active'}}]}});
  await assert.rejects(f.d.deleteAgent('a',x),/未完了/);assert.deepEqual(f.closed,[]);assert.equal(a.deletion,undefined);
 });
-test('individual partial deletion blocks new work and reconciles same operation after restart',async t=>{
+test('individual unconfirmed retirement blocks new work and preserves receipt after restart',async t=>{
  const f=await fixture(t),a=f.d.agent('a'),x={operationId:'delete-single-agent',revision:0};
  a.agentModel.observation={connected:true,process:'alive',activity:'idle',canSteer:false};await f.d.save();f.offline('a');
- assert.equal((await f.d.deleteAgent('a',x)).status,'partial');assert.equal(a.deletedAt,undefined);
+ const receipt=await f.d.deleteAgent('a',x);assert.equal(receipt.status,'deleted');assert.equal(receipt.stopResult.status,'unconfirmed');assert.equal(receipt.residualCandidate,true);assert.ok(a.deletedAt);assert.equal(a.terminatedAt,undefined);
  await assert.rejects(f.d.send('a',{instruction:'no send',requestId:'no-send-deleted-agent'}),/削除/);
  await assert.rejects(f.d.deleteAgent('a',{...x,operationId:'another-delete'}),/更新/);
  f.offline('');const restored=new DirectAgents(f.opts);await restored.init({watch:false});
- assert.equal((await restored.deleteAgent('a',x)).status,'deleted');assert.deepEqual(f.closed,['a']);
+ assert.equal((await restored.deleteAgent('a',x)).status,'deleted');assert.deepEqual(f.closed,[]);
 });
 test('already ended Agent keeps fresh ownership verification without replaying stop transition',async t=>{
  const f=await fixture(t);for(const a of f.d.data.agents){a.agentModel={...a.agentModel,intent:null,observation:{connected:true,process:'absent',activity:'unknown',canSteer:false}};a.ownedProcesses=[{pid:123,start:'1'}];a.processVerification={remainingOwned:0};a.terminatedAt=new Date().toISOString();f.present.delete(a.id);}
@@ -132,4 +132,21 @@ test('explicit unstarted cancellation verifies absence, preserves uncertainty an
  assert.equal(r.status,'deleted');assert.equal(stops,0);assert.equal(JSON.stringify(d.data.agents.map(a=>a.agentModel)),original);
  assert(d.data.agents.every(a=>a.deletedAt&&a.unstartedCancellation?.kind==='unstarted-registration-cancelled'&&a.error==='creation unknown'&&!a.terminatedAt));
  assert.deepEqual(await d.deleteProject(f.p.id,x),r);
+});
+
+for(const mode of ['missing-tab','offline','reused-tab','reused-pid'])test('individual registration retirement: '+mode,async t=>{
+ const f=await fixture(t),a=f.d.agent('a'),x={operationId:'delete-single-'+mode,revision:0},original=f.d.remote;
+ a.ownedProcesses=[{pid:123,start:'1'}];
+ if(mode==='missing-tab')f.present.delete('a');
+ if(mode==='offline')f.offline('a');
+ if(mode==='reused-tab')f.d.remote=async(...args)=>args[0][2]==='list'?JSON.stringify({tabs:[{tabId:'a',sessionName:'reused-other-session'}]}):original(...args);
+ if(mode==='reused-pid')f.d.remote=async(...args)=>args[0][0]==='python3'&&args[0][2].includes('matches')?JSON.stringify({matches:false}):original(...args);
+ const r=await f.d.deleteAgent('a',x);assert.equal(r.status,'deleted');assert.ok(a.deletedAt);assert.equal(f.d.agent('b').deletedAt,undefined);assert.deepEqual(f.closed,[]);
+ if(mode!=='missing-tab'){assert.equal(r.stopResult.status,'unconfirmed');assert.equal(r.residualCandidate,true);assert.equal(a.terminatedAt,undefined);}
+ const count=f.calls.length;await f.d.deleteAgent('a',x);assert.equal(f.calls.length,count);assert.equal(f.d.data.runs[0].output,'保持する履歴');
+ await assert.rejects(f.d.send('a',{requestId:'blocked-after-delete',instruction:'no replay'}),/削除/);
+});
+test('interrupted individual deletion finalizes management only without another stop',async t=>{
+ const f=await fixture(t),a=f.d.agent('a'),x={operationId:'delete-interrupted',revision:0};a.deletion={...x,status:'running',stopResult:{status:'attempting'}};await f.d.save();
+ const restored=new DirectAgents(f.opts);await restored.init({watch:false});const count=f.calls.length;const r=await restored.deleteAgent('a',x);assert.equal(r.status,'deleted');assert.equal(r.stopResult.status,'unconfirmed');assert.equal(f.calls.length,count);assert.equal(a.terminatedAt,undefined);
 });

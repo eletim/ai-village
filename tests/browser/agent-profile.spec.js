@@ -56,3 +56,15 @@ test('worker and unknown profiles never request secretary guidance; late secreta
  await page.keyboard.press('Escape');await expect(input).toHaveValue('工房への下書き');await worker.focus();await page.keyboard.press('Space');await expect(dialog(page)).toBeVisible();await page.keyboard.press('Escape');
  await page.locator('#agent-unknown [data-profile-agent]').click();await expect(dialog(page).locator('dl:not([data-model-fields])')).toContainText('不明');await expect(dialog(page).locator('dl:not([data-model-fields])')).toContainText('登録情報を確認できません');await expect(dialog(page).getByRole('button',{name:'再読込'})).toHaveCount(0);expect(calls).toBe(1);
 });
+
+test('missing-tab Agent management offers registration retirement and reports unconfirmed stop',async({page})=>{
+ const data=structuredClone(snapshot);const target=data.agents.find(a=>a.id==='a');target.state='unknown';target.tabId=null;let writes=0;
+ await page.route('**/api/**',async route=>{
+  if(route.request().url().endsWith('/api/direct/agents/a/delete')){writes++;expect(route.request().postDataJSON()).toMatchObject({revision:0});return route.fulfill({json:{status:'deleted',managementResult:'retired',stopResult:{status:'unconfirmed',reason:'tab not found'},residualCandidate:true}});}
+  if(route.request().url().endsWith('/api/village'))return route.fulfill({json:{ok:true,result:{available:false}}});
+  return route.fulfill({json:data});
+ });
+ await page.goto('/agents');await page.locator('#agent-a [data-manage-agent]').click();
+ const form=page.locator('#agent-delete-form');await expect(form.getByRole('button',{name:'Agentの登録を削除'})).toBeEnabled();await form.locator('[name=confirm]').check();await form.getByRole('button',{name:'Agentの登録を削除'}).click();
+ await expect(page.locator('#agent-delete-result')).toContainText('登録を削除しました。停止は未確認');await expect(form).toBeHidden();expect(writes).toBe(1);
+});

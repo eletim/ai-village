@@ -557,10 +557,19 @@ function openMetadata(id){
  const f=$('#metadata-form');f.elements.name.value=a.name;projectOptions(f.elements.projectId);f.elements.projectId.value=a.projectId||'';
  $('#manage-requests').dataset.requestComposition=id;
  $('#metadata-id').textContent=a.name+' · '+a.id;$('#stop-form').reset();$('#stop-form button').disabled=!a.tabId;
+ $('#agent-delete-form').reset();$('#agent-delete-form').hidden=false;delete $('#agent-delete-form').dataset.attempted;$('#agent-delete-result').textContent='';
  $('#metadata-dialog .dialog-error').textContent='';$('#metadata-dialog').showModal();
 }
 $('#metadata-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;action(f,async()=>{await api('/agents/'+metadataId,{revision:metadataRevision,name:f.elements.name.value,projectId:f.elements.projectId.value||null},'PUT');$('#metadata-dialog').close();});};
 $('#stop-form').onsubmit=e=>{e.preventDefault();action(e.currentTarget,async()=>{await api('/agents/'+metadataId+'/stop',{});$('#metadata-dialog').close();});};
+$('#agent-delete-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;action(f,async()=>{
+ if(f.dataset.attempted)throw Error('受付結果を確認してください。削除は再送していません。');
+ const a=state.agents.find(a=>a.id===metadataId),input=a?.deletion?{operationId:a.deletion.operationId,revision:a.deletion.revision}:{operationId:newRequestId(),revision:metadataRevision};
+ f.dataset.attempted='true';
+ let result;try{result=await api('/agents/'+metadataId+'/delete',input);}catch(error){if(error.status&&error.status<500)delete f.dataset.attempted;throw error;}
+ $('#agent-delete-result').textContent=result.stopResult?.status==='confirmed'?'登録削除と所有プロセスの停止を確認しました。履歴は保持しています。':'登録を削除しました。停止は未確認で、外部プロセスが残っている可能性があります。'+(result.stopResult?.reason||'');
+ f.hidden=true;
+ });};
 function openProjects(){
  const f=$('#project-form');options(f.elements.id,[{id:'',name:'新規作成'},...orderedProjects(state.projects||[]).map(p=>({...p,name:p.name+(p.suspended?'（休止中）':'')}))]);f.elements.id.value='';f.elements.name.value='';projectRevision=0;$('#delete-project').disabled=true;delete f.dataset.requestId;$('#projects-dialog').showModal();
 }

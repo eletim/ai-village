@@ -994,9 +994,10 @@ export class DirectAgents {
   }
 
   reconcileRuntimeStop(id,x){return reconcileRuntimeStop(this,id,x);}
-  async stop(id,{requireProcessEvidence=true}={}){return this.locked(id,async()=>{
+  async stop(id,{requireProcessEvidence=true,requireExistingOwnership=false}={}){return this.locked(id,async()=>{
     const a=this.agent(id);if(agentControls(a).state==='terminated'&&!requireProcessEvidence)return a;
-    if(!a.tabId)fail('tab識別情報がないため、PurpleMuxで確認してください');
+    if(!a.tabId)fail('tab識別情報がないため、停止は未確認です');
+    if(requireExistingOwnership&&(!Array.isArray(a.ownedProcesses)||!a.ownedProcesses.length))fail('保存済みの所有PID世代がないため、再利用されたプロセスへの停止を避けました。残存候補を確認してください');
     const {tabs}=await this.pmux(a,'tab','list','-w',a.workspaceId);
     let target=tabs.find(t=>t.tabId===a.tabId);
     if(target&&target.sessionName!==a.sessionName)fail('tabの識別情報が一致しません');

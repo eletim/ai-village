@@ -87,6 +87,8 @@ const handleRequest = async (req, res) => {
         }
         const entryBodyRoute=pathname.match(/^\/api\/direct\/agents\/([^/]+)\/entry-body$/);
         if(req.method==='GET'&&entryBodyRoute){const params=new URL(req.url,'http://localhost').searchParams;return json(res,200,entryBody(direct.presentation(),entryBodyRoute[1],params.get('entry'),params.get('side')));}
+        const agentDeletionReceipt=pathname.match(/^\/api\/direct\/agents\/([0-9a-f-]{36})\/delete$/);
+        if(req.method==='GET'&&agentDeletionReceipt)return json(res,200,direct.agent(agentDeletionReceipt[1]).deletion||null);
         const deletion=pathname.match(/^\/api\/direct\/projects\/([0-9a-f-]{36})\/(delete-plan|delete)$/);
         if(deletion&&req.method==='GET'&&deletion[2]==='delete-plan')return json(res,200,direct.projectDeletePlan(deletion[1]));
         if(!['POST','PUT'].includes(req.method))return json(res,405,{error:'Method not allowed'});
@@ -120,6 +122,8 @@ const handleRequest = async (req, res) => {
         if(req.method==='PUT' && pathname==='/api/direct/terminal-links')return json(res,200,await direct.setTerminalLinks(input));
         if(req.method==='POST' && pathname==='/api/direct/workshops')return json(res,201,await direct.putWorkshop(input));
         const workshop=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})$/);
+        const agentDelete=pathname.match(/^\/api\/direct\/agents\/([0-9a-f-]{36})\/delete$/);
+        if(req.method==='POST'&&agentDelete)return operationJSON(res,200,'agents delete',await direct.deleteAgent(agentDelete[1],input));
         const workshopDelete=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})\/delete$/);
         if(req.method==='POST'&&workshopDelete)return operationJSON(res,200,'workshops delete',await direct.deleteWorkshop(workshopDelete[1],input));
         if(req.method==='PUT' && workshop)return json(res,200,await direct.putWorkshop(input,workshop[1]));

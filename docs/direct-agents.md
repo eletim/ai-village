@@ -83,4 +83,8 @@ E-ryzen（村長PC）のローカルPurpleMuxとE-frontierのSSH接続を同じ�
 
 ## 不要なAgentの個別削除
 
-`agents list` でIDとmetadataRevisionを確認し、依頼で許可された対象だけ `agents delete AGENT_ID '{"operationId":"unique-delete-operation","revision":0}'` で削除する。待機・終了済み、担当中の依頼と未送信/受付中/実行中runがないことを検査する。所有プロセスの終了確認後に一覧から除外し、依頼・run・成果の履歴は保持する。終了を確認できない場合はpartialを返し、新規依頼を拒否する。受付不明は自動再送せず、確認して再試行する場合は同じoperationIdとrevisionを使う。
+プロフィールの「Agentの管理」→「Agentの登録を削除」、または `agents delete AGENT_ID '{"operationId":"unique-delete-operation","revision":0}'` で、許可された対象を管理一覧から除外します。HTTPは `POST /api/direct/agents/AGENT_ID/delete`（同じJSON）です。未完了仕事・未配送結果・リーダー指定は先に正式に整理します。待機確認・タブ存在は登録整理の必須条件ではありません。
+
+所有PID世代を保存済みの場合だけ、再利用を照合して停止を一度試みます。PID世代を確認できない、タブ不在、遠隔不通、停止失敗でも、`status:deleted` / `managementResult:retired` として登録を整理します。`stopResult.status`（confirmed/unconfirmed）と `residualCandidate` を別々に確認してください。登録削除は停止成功を意味しません。履歴・成果物・作業ファイルは保持し、旧Agentの操作権限と配送を拒否します。
+
+応答不明なら `agents deletion AGENT_ID` または `GET /api/direct/agents/AGENT_ID/delete` で保存済みreceiptを読取確認し、自動再送しません。同一operationIdで記録を照合する場合、既に試みた停止は繰り返しません。過去版のpartialや停止中断も不明として記録し、停止再送なしで登録整理します。後日の残存停止は、保存PID世代・所有を確認した別の明示操作です。同じOS権限での直接ファイル/外部操作は管理フェンスだけでは隔離できません。[移行案内](upgrading.md) の残存実行の扱いに従ってください。

@@ -21,13 +21,16 @@ test('current stop ownership overrides stale carrier only for the verified runti
  const restarted=JSON.parse(JSON.stringify(a));assert.equal(agentControls(restarted).state,'terminated');
  agentChange(restarted,{type:'observe',actor:'program',observation:{connected:true,process:'alive',activity:'idle'}});assert.equal(currentStopObservation(restarted),false);
 });
-test('stop rechecks external ownership after lost response, stale carrier and failed save; deletion uses same intent',async t=>{
+test('stop rechecks ownership after lost response; deletion does not replay an uncertain stop',async t=>{
  const {f,d,old}=await setup(t);d.data.requests=[];d.data.runs=[];old.executionObservation={at:1};let checks=0,failClose=true;
  d.execute=async(a,args)=>{if(args[0]==='purplemux'&&args[2]==='list')return JSON.stringify({tabs:failClose?[{tabId:a.tabId,sessionName:a.sessionName}]:[]});if(args[0]==='purplemux'&&args[2]==='close'){failClose=false;throw Error('lost-close-response');}if(args[0]==='python3'&&args[2]===verifyPaneOwnerScript)return JSON.stringify({matches:true});if(args[0]==='python3'&&args[2]===stopProcessesScript){checks++;return JSON.stringify({tracked:1,remainingOwned:0});}throw Error('unexpected');};
- const x={operationId:'cleanup-delete-test',revision:old.metadataRevision||0};const first=await d.deleteAgent(old.id,x);assert.equal(first.status,'partial');assert.equal(old.deletedAt,undefined);
- const save=d.save;let calls=0;d.save=async()=>{if(++calls===2)throw Object.assign(Error('save-failure'),{persistenceFailure:true});return save.call(d);};await assert.rejects(d.deleteAgent(old.id,x),/save-failure/);d.save=save;assert.equal(old.deletedAt,undefined);
- const final=await d.deleteAgent(old.id,x);assert.equal(final.status,'deleted');assert(checks>=2);const n=checks;assert.deepEqual(await d.deleteAgent(old.id,x),final);assert.equal(checks,n);
- await f.restart();assert.equal(f.service.agent(old.id).deletion.status,'deleted');
+ await d.stop(old.id,{requireProcessEvidence:true});assert.match(old.error,/lost-close-response/);
+ const save=d.save;let calls=0;d.save=async()=>{if(++calls===2)throw Object.assign(Error('save-failure'),{persistenceFailure:true});return save.call(d);};
+ const x={operationId:'cleanup-delete-test',revision:old.metadataRevision||0};await assert.rejects(d.deleteAgent(old.id,x),/save-failure/);d.save=save;assert.equal(old.deletedAt,undefined);
+ const n=checks,final=await d.deleteAgent(old.id,x);assert.equal(final.status,'deleted');assert.equal(final.stopResult.status,'unconfirmed');assert.equal(final.residualCandidate,true);assert.equal(checks,n);
+ assert.deepEqual(await d.deleteAgent(old.id,x),final);assert.equal(checks,n);
+ await f.restart();assert.deepEqual(f.service.agent(old.id).deletion,final);
+
 });
 test('work transfer preserves unknowns, input and historical ownership; no resend after restart',async t=>{
  const {f,d,old,target,legacy,args}=await setup(t);const before=structuredClone(legacy),n=d.data.runs.length,sends=f.sent.length,x=args();

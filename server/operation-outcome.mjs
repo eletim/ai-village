@@ -33,6 +33,9 @@ export function operationOutcome(name,v){
   const complete=!!(v.workspaceId&&v.tabId&&v.sessionName&&v.inputEnvelope?.mode==='startup-v2'&&!v.error);
   return result(complete?'created':'unknown',complete,complete?'登録・実行先・起動契約を準備しました。native入力受付はまだ保証しません。':v.error||'登録済みですが実行先・起動契約の準備結果を確認できません。','agents instructionsで登録済みAgentを確認してください。応答不明の作成を別IDで繰り返さないでください。',complete);
  }
+ if(name==='agents delete'&&v.managementResult==='retired'){
+  return result('deleted',true,v.stopResult?.status==='confirmed'?'管理登録の整理と所有プロセスの停止を確認しました。履歴は保持しています。':'管理登録を整理しました。停止は未確認です。外部プロセスの残存候補を確認してください。','停止の再送はしません。stopResultとresidualCandidateを確認してください。',true);
+ }
  if(name==='projects delete'||name==='agents delete'){
   const complete=v.status==='deleted';
   return result(v.status,complete,complete?'対象資源の削除確認と記録保存が完了しました。':v.workspaceError||v.error||v.remaining?.map(m=>`${m.id}: ${m.error}`).join('; ')||'削除未完了です。','正式状態から残存対象と理由を確認してください。保存された同じ操作以外で作り直さないでください。',complete);
