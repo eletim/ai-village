@@ -117,7 +117,7 @@ export class Conversations {
   const r={id:randomUUID(),requestId,agentId:c.agentId,conversationId:c.id,conversationSequence:++c.sequence,conversationSource:source,origin:source.kind==='human'?'human':'conversation-delivery',instruction,attachments,travelContexts,createdAt:now(),notificationPolicy:'conversation'};
   initializeRun(r,{actor:source.kind==='human'?'human':'program'});this.d.data.runs.push(r);return r;
  }
- async start(agentId,x,origin='human'){
+ async start(agentId,x,origin='human',{waitDispatch=true}={}){
   if(origin!=='human')fail('会話の人間発言は人間用送信口から作成してください',403);
   if(x.steerTarget)fail('会話の追記先は送信直前に基盤が照合します。steerTargetは指定できません',400);
   key(x.requestId);text(x.instruction);
@@ -144,7 +144,9 @@ export class Conversations {
    const r=this.enqueue(c,{requestId:x.requestId,instruction:x.instruction,source:{kind:'human',...(scoped?{scope:scoped.scope,targetPermission:structuredClone(scoped.q.requestedBy.authorization),targetDecisionId:purposeView(this.d.data,scoped.q).decision?.id||null}:{})},attachments,travelContexts});r.conversationPayload=payload;
    await this.d.save();return r;
   }));
-  await this.d.flow.dispatchReady(undefined,true);return r;
+  // Saved input is durable independently of native delivery. Scope the wakeup to
+  // this Agent; unrelated slow transports must not delay its HTTP acknowledgement.
+  await this.d.flow.dispatchReady(this.d.data.runs.filter(x=>x.agentId===r.agentId&&runState(x)==='queued'),waitDispatch);return r;
  }
  // Addressed input uses the same conversation queue. Its scope comes only from
  // the saved human input; the sender cannot supply or enlarge a received scope.

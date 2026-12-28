@@ -136,7 +136,7 @@ const handleRequest = async (req, res) => {
         if(req.method==='PUT' && metadata)return operationJSON(res,200,'name' in input?'agents rename':'agents update',await direct.updateAgent(metadata[1],input));
         if(req.method==='POST' && pathname==='/api/direct/agents')return operationJSON(res,201,'agents create',await direct.create(input));
         const agent=pathname.match(/^\/api\/direct\/agents\/([0-9a-f-]{36})\/(runs|stop|view)$/);
-        if(req.method==='POST' && agent)return operationJSON(res,200,agent[2]==='stop'?'agents stop':'agents '+agent[2],await (agent[2]==='runs'?direct.send(agent[1],input):agent[2]==='view'?direct.viewAgent(agent[1],input):direct.stop(agent[1])));
+        if(req.method==='POST' && agent)return operationJSON(res,200,agent[2]==='stop'?'agents stop':'agents '+agent[2],await (agent[2]==='runs'?direct.send(agent[1],input,'human',{waitDispatch:false}):agent[2]==='view'?direct.viewAgent(agent[1],input):direct.stop(agent[1])));
         return json(res,404,{error:'Not found'});
       }
       if(pathname==='/api/travel-registry'){

@@ -644,7 +644,7 @@ export class DirectAgents {
       return a;
     });
   }
-  async send(id,input,originKind='human'){return input.mode==='conversation'?this.conversations.start(id,input,originKind):this.flow.start(id,input,originKind);}
+  async send(id,input,originKind='human',options){return input.mode==='conversation'?this.conversations.start(id,input,originKind,options):this.flow.start(id,input,originKind);}
   async holdRetiredRun(r){if(r.queuedReason==='legacy-retirement-held')return r;return this.persist(async()=>{r.queuedReason='legacy-retirement-held';r.error='旧履歴退役の保留。旧仕事・遅延成果は自動再開しません。agents instructions と元依頼を確認し、人間が別途判断してください。';await this.save();return r;});}
   async attemptRun(r){return this.locked(r.agentId,async()=>{
     if(quarantinedRun(this.data,r))return r;
@@ -755,7 +755,10 @@ export class DirectAgents {
       if(coordinator)r.responseMode='ordinary-coordinator';
       if(plain&&startupContract(a)===5&&!legacyDelivery)r.responseMode='ordinary-secretary';
       const secretaryRole=legacyDelivery?'この配送は旧契約の仕事です。従来の成果確認とaccept/followup/ask手順を維持してください。必要なら village help で確認します。\n\n':plain&&startupContract(a)===5?'秘書として人間と相談し、明示依頼は原則Projectリーダーへ village order --run '+r.id+' \"依頼\" で任せます。結果を確認し不足なら同じ仕事へfollowup、十分なら普通に返答。accept/finishは不要です。\n\n':'';
-      const body=ordinary?this.flow.workerPrompt(r,workerGuide):coordinator?this.flow.coordinatorPrompt(r,workerGuide):([4,5].includes(startupContract(a))&&!plain?this.connectionRules(a).startup()+'\n':'')+secretaryRole+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
+      // Refresh this semantic reminder on each conversation input, including existing sessions.
+      // The program cannot infer a policy acknowledgement from arbitrary answer prose.
+      const replyGuidance=r.conversationId&&startupContract(a)===5?'返答の通知区分: 方針の了承・着手予告・依頼しただけ・作業中の報告だけなら、返答前に village conversations display \''+JSON.stringify({conversationId:r.conversationId,actorRunId:r.id,operationId:'display-progress-'+r.id,expectedVersion:0,mode:'progress'})+'\' を実行してください。既に指定済みならconversations getでdisplayVersionを確認します。これは仕事完了の申告ではありません。成果の回答・通常の相談への実質的な回答・人間に必要な判断/質問・障害報告は一律に抑制せず、通常replyで返してください。未指定のreplyは「完了」の証拠ではありません。\n\n':'';
+      const body=ordinary?this.flow.workerPrompt(r,workerGuide):coordinator?this.flow.coordinatorPrompt(r,workerGuide):([4,5].includes(startupContract(a))&&!plain?this.connectionRules(a).startup()+'\n':'')+secretaryRole+replyGuidance+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
       // Legacy work already includes sessionHandover in flow.context. Plain prompts do not.
       const handover=(plain||ordinary||coordinator)&&r.runtimeHandover?'\n\n新セッションへの引継ぎ（追加許可ではありません）:\n'+JSON.stringify(r.runtimeHandover):'';
       const text=a.provider==='codex'?(body+handover).trim():body+handover;

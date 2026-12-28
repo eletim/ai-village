@@ -27,6 +27,9 @@ export function conversationNotification(data,r,{presentAt,now=Date.now()}={}){
  const returnedReply=delivery?.kind==='result'&&!delivery.decisionRecovery&&r.conversationDisplay?.mode!=='progress'&&!actions.some(a=>WORK_DISPATCH_ACTIONS.includes(a))&&!(c?.purposeDecisions||[]).some(d=>d.actorRunId===r.id&&['continue','resume'].includes(d.kind));
  if(returnedReply)return {notify:true,reason:'work-result-reply'};
  if(conversationDisplayMode(data,r)==='progress')return {notify:false,reason:purposeDecisionRequired(data,r)?'purpose-decision-progress':r.conversationDisplay?.mode==='progress'?'explicit-conversation-progress':'purpose-continuation-progress'};
+ const decided=(c?.purposeDecisions||[]).some(d=>d.actorRunId===r.id&&['accept','question'].includes(d.kind)&&decisionState(data,c,d)==='committed');
+ // Displaying a reply does not turn a dispatch-only acknowledgement into an outcome.
+ if(r.conversationDisplay?.mode==='reply'&&!decided&&!REPORT_DELIVERY_KINDS.includes(delivery?.kind)&&actions.some(a=>WORK_DISPATCH_ACTIONS.includes(a)))return {notify:false,reason:'work-dispatch-only'};
  // An explicit reply from the secretary keeps its documented meaning: normal display and notification.
  if(r.conversationDisplay?.mode==='reply')return {notify:true,reason:'explicit-conversation-reply'};
  // Failure explanations and state changes are important reports to the human, except the
@@ -40,8 +43,7 @@ export function conversationNotification(data,r,{presentAt,now=Date.now()}={}){
  if(r.conversationSource?.kind==='human'&&quickAfter(Date.parse(r.createdAt))){
   if(watching)return {notify:false,reason:'human-present-quick-reply'};
  }
- const decided=(c?.purposeDecisions||[]).some(d=>d.actorRunId===r.id&&['accept','question'].includes(d.kind)&&decisionState(data,c,d)==='committed');
- if(!decided&&operationsOf(c,r).some(a=>WORK_DISPATCH_ACTIONS.includes(a)))return {notify:false,reason:'work-dispatch-only'};
+ if(!decided&&actions.some(a=>WORK_DISPATCH_ACTIONS.includes(a)))return {notify:false,reason:'work-dispatch-only'};
  return {notify:true,reason:decided?'purpose-decision':'conversation-reply'};
 }
 
