@@ -1,4 +1,5 @@
 import {failedAuthenticationTurn} from './authentication-observation.mjs';
+import {confirmedStopIntent} from '../src/stopped-runtime.js';
 import {createHash} from 'node:crypto';
 import {executionBoundary} from './runtime-events.mjs';
 import {agentView} from './state/projection.ts';
@@ -33,7 +34,7 @@ export function recordStopObservation(a,verification,at=new Date().toISOString()
 }
 export function currentStopObservation(a){
  const p=a.processVerification?.stopObservation,o=a.agentModel?.observation;
- return !!p&&a.agentModel?.intent==='stop'&&o?.connected&&o.process==='absent'&&a.processVerification.remainingOwned===0&&a.ownedProcesses?.length>0&&p.identity===stopIdentity(a)&&p.at===a.terminatedAt&&Number.isFinite(Date.parse(p.at))&&(!a.executionObservation||a.executionObservation.at<=Date.parse(p.at));
+ return !!p&&confirmedStopIntent(a)&&o?.connected&&o.process==='absent'&&a.processVerification.remainingOwned===0&&a.ownedProcesses?.length>0&&p.identity===stopIdentity(a)&&p.at===a.terminatedAt&&Number.isFinite(Date.parse(p.at))&&(!a.executionObservation||a.executionObservation.at<=Date.parse(p.at));
 }
 export function assertObservationHost(host,generation,current,observationGeneration=host?.observationGeneration){
  if(host&&(current!==host||host.generation!==generation||host.observationGeneration!==observationGeneration||host.closed||!host.ready))throw Error('Observation generation changed');

@@ -8,6 +8,14 @@ function setup(){
  const d={data:{agents:[a]},writableProject:()=>p,agent:()=>a,locked:async(_,f)=>f(),persist:async f=>f(),save:async()=>{},pmux:async(_,cmd,action)=>{calls.push([cmd,action]);if(cmd==='workspaces')return {workspaces:[{id:'old-ws'}]};if(action==='identity')return {version:1,endpointId:'endpoint-1',providers:['codex']};if(action==='get')return binding;if(action==='create'){binding={state:'ready',workspaceId:'new-ws'};if(lose)throw Error('lost receipt');return binding;}throw Error('Unexpected operation');}};
  return {d,p,a,calls,lose:()=>lose=true};
 }
+test('managed Agent exchange requires explicit preparation and retains unknown ended history',()=>{
+ const a={id:'a',projectId:'p',managedSlot:{id:'slot'}},r={id:'r',agentId:'a',runModel:{state:{kind:'ended',outcome:'unconfirmed'}}};
+ const data={projects:[{id:'p',workspaceMode:'project'}],runs:[r]},before=structuredClone(r);
+ assert.throws(()=>endedProjectHistory(data,a),/明示準備/);
+ a.runtimeUpgrade={state:'prepared'};assert.equal(endedProjectHistory(data,a)[0].outcome,'unconfirmed');assert.deepEqual(r,before);
+ for(const kind of ['sent','running','queued','unconfirmed']){r.runModel.state.kind=kind;assert.throws(()=>endedProjectHistory(data,a),/追跡中/);}
+ r.runModel.state.kind='ended';delete a.managedSlot;assert.throws(()=>endedProjectHistory(data,a),/明示準備/);
+});
 test('legacy preparation retains the running identity; uncertain workspace receipt is queried',async()=>{
  const f=setup(),before=structuredClone(f.a),x={operationId:'migration-one',revision:2};f.lose();const partial=await prepareProjectMigration(f.d,f.p.id,x);assert.equal(partial.workspaceMigration.state,'unknown');assert.match(partial.workspaceError,/lost receipt/);
  assert.deepEqual(f.a,before);await prepareProjectMigration(f.d,f.p.id,x);assert.equal(f.p.workspaceMigration.state,'prepared');assert.equal(f.p.workspaceMode,'project');assert.deepEqual(f.a,before);assert.equal(f.calls.filter(c=>c[1]==='create').length,1);assert(!f.calls.some(c=>['stop','send','delete'].includes(c[1])));
