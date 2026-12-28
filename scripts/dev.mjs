@@ -1,3 +1,4 @@
+import {InputTiming} from '../server/input-timing.mjs';
 import {operationResponse} from '../server/operation-outcome.mjs';
 import {checkPageQuery} from '../server/self-check-page.mjs';
 import {ChangeStream} from '../server/change-stream.mjs';
@@ -46,6 +47,7 @@ const notifier = new VillageNotifier({ dir: dir });
 await notifier.init();
 const attachments=new AttachmentStore(dir);await attachments.init();
 const direct = new DirectAgents({dir:dir,remote:remoteExecutor(dir),notifier,attachments,villageUrl:`http://127.0.0.1:${port}`,remoteVillageUrl:process.env.VILLAGE_PUBLIC_ORIGIN||(addresses[1]?`http://${addresses[1]}:${port}`:undefined)});
+const inputTiming=new InputTiming(direct);
 await direct.init();
 const changeStream=new ChangeStream(direct.events);direct.changeStream=changeStream;todos.events.on('change',()=>direct.events.emit('change'));
 const images = new ImageStore(dir);
@@ -96,6 +98,7 @@ const handleRequest = async (req, res) => {
         let body='';for await(const chunk of req){body+=chunk;if(body.length>80000)return json(res,413,{error:'Request too large'});}
         let input;try{input=JSON.parse(body);}catch{return json(res,400,{error:'Invalid JSON'});}
         if(!input || typeof input!=='object')return json(res,400,{error:'Object required'});
+        if(req.method==='POST'&&pathname==='/api/direct/human/input-timing')return json(res,200,await inputTiming.browser(input));
         const guide=pathname.match(/^\/api\/direct\/human\/projects\/([0-9a-f-]{36})\/guide$/);
         if(req.method==='PUT'&&guide)return json(res,200,await direct.putProjectGuide(guide[1],input));
         const runtimePreparation=pathname.match(/^\/api\/direct\/human\/agents\/([0-9a-f-]{36})\/prepare-runtime$/);
@@ -136,6 +139,7 @@ const handleRequest = async (req, res) => {
         if(req.method==='PUT' && metadata)return operationJSON(res,200,'name' in input?'agents rename':'agents update',await direct.updateAgent(metadata[1],input));
         if(req.method==='POST' && pathname==='/api/direct/agents')return operationJSON(res,201,'agents create',await direct.create(input));
         const agent=pathname.match(/^\/api\/direct\/agents\/([0-9a-f-]{36})\/(runs|stop|view)$/);
+        if(req.method==='POST'&&agent?.[2]==='runs'&&input.mode==='conversation'){const r=await direct.send(agent[1],input,'human',{waitDispatch:false});inputTiming.response(res,r,started);return operationJSON(res,200,'agents runs',r);}
         if(req.method==='POST' && agent)return operationJSON(res,200,agent[2]==='stop'?'agents stop':'agents '+agent[2],await (agent[2]==='runs'?direct.send(agent[1],input,'human',{waitDispatch:false}):agent[2]==='view'?direct.viewAgent(agent[1],input):direct.stop(agent[1])));
         return json(res,404,{error:'Not found'});
       }

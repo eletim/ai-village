@@ -1,3 +1,5 @@
+import {InputTiming} from './input-timing.js';
+const inputTiming=new InputTiming({report:body=>fetch('/api/direct/human/input-timing',{method:'POST',headers:{'Content-Type':'application/json','X-Village-Human-UI':'1'},body:JSON.stringify(body),keepalive:true}).catch(()=>{})});
 import {agentStatus,activeTerminalLink} from './agent-status.js';
 import {directSendConfirmation} from './direct-send-confirm.js';
 import {visiblePreview} from './secretary-preview.js';
@@ -292,6 +294,7 @@ function renderBoard(){
   const area=card.querySelector('.runs');
   if(ids.has(a.id)){
    const html=runHTML(a);area.dataset.loading=String(!!state.conversations&&!state.conversations[a.id]);updateReportHTML(area,html);(restoreLogs.get(a.id)||scrolls.get(a.id).loaded)();loadOpenBodies(area);
+   requestAnimationFrame(()=>{if(document.visibilityState==='visible'&&area.isConnected)inputTiming.rendered(a.id,requestId=>{const r=matchingRun(state,a.id,requestId);return r&&area.querySelector('[data-entry="'+CSS.escape(entryIdentity(r))+'"]');});});
   }else{
    // capturePositions above saved the reader position. Do not parse the old
    // thread again while switching away, nor retain off-screen body DOM.
@@ -724,10 +727,12 @@ $('#agents').onsubmit=async e=>{
    if(!destinationUnchanged())throw Error('送信先または画面が変わりました。未送信の下書きを確認してください。');
    if(navigator.onLine===false){browserOffline();throw Error('オフラインのため入力は送信していません。下書きは保持しています。');}
   }catch(error){message.stage='failed';message.error=error.message;storeDrafts();throw error;}
+  if(conversation)inputTiming.begin(id,receipt.requestId);
   pending.set(id,receipt);message.stage='posting';storeDrafts();refreshMessageLog(id);
   try{
    if(receipt.requestTarget){const [humanRequestId,workId]=receipt.requestTarget.split(':');await api('/human/requests/supplement',{humanRequestId,workId,operationId:receipt.requestId,instruction:receipt.instruction,attachments:receipt.attachments,travelContexts:receipt.travelContexts});clearSubmittedDraft(id,receipt,message);pending.delete(id);outbox.delete(id);storeDrafts();await refresh(true);return;}
    const r=await api('/agents/'+id+'/runs',receipt);
+   if(conversation)inputTiming.event(receipt.requestId,'http-response-observed');
    // Poll may have reconciled this request before the POST response arrived.
    if(pending.get(id)?.requestId===receipt.requestId){
     if(!deliveryUnconfirmed(r))clearSubmittedDraft(id,receipt,message);

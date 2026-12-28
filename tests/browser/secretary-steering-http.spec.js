@@ -19,6 +19,9 @@ test('HTTP → native same-turn additions → preview/final/history on desktop a
    // Send from the real UI while the first native turn has not ended.
    await panel.locator('textarea').fill('訂正A '+width+theme);await panel.locator('button[type=submit]').click();
    const second=await f.until(async()=>{const s=await f.get();return s.runs.find(r=>r.instruction==='訂正A '+width+theme);});
+   const timings=await f.until(async()=>{const rows=(await f.lines(f.dir+'/input-timing.jsonl')).filter(x=>x.runId===second.id);return rows.length===3&&rows;});
+   expect(timings.map(x=>x.event).sort()).toEqual(['http-response-finished','http-response-observed','input-render-frame']);
+   expect(JSON.stringify(timings)).not.toContain('訂正A');
    await textFor(second);expect(second.steerTarget?.turnId||(await f.run(second.id)).steerTarget.turnId).toBe(first.turnId);
    const third=await send('訂正B '+width+theme);expect(third.state).toBe('queued');
    const before=await f.post('/conversations/get',{conversationId:first.conversationId,actorRunId:first.id});expect(before.body.current.id).toBe(first.id);
