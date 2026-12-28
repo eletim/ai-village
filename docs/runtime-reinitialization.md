@@ -1,5 +1,7 @@
 # Runtime reinitialization for version migration
 
+現在の更新入口は [upgrading.md](upgrading.md) です。以下の既存モードは停止確認と同一Agent交換を要求します。引継ぎなし移行は明示的な `force:true,freshStart:true` モードで、停止不明を残したまま管理権限を退役させ、新Agentから開始します。通常更新では実行しません。
+
 A reset replaces runtime ownership, not business history. Project and Agent IDs/roles,
 workshop/cwd registrations, conversations, work, inputs, failures and unknown evidence
 remain. Files in user cwd are never touched. Old runtime mappings and Project workspace
