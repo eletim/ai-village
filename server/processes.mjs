@@ -38,6 +38,15 @@ def send(record,kind):
  except ProcessLookupError:pass
 
 `;
+export const verifyUnusedShellScript=common+`
+session=sys.argv[1];expected=json.loads(sys.argv[2]);pid=pane(session);p=info(pid)
+ok=bool(p and pid==expected['pid'] and p['start']==expected['startTicks'])
+if ok:
+ comm=open('/proc/'+str(pid)+'/comm').read().strip()
+ children=open('/proc/'+str(pid)+'/task/'+str(pid)+'/children').read().strip()
+ ok=comm in ['bash','sh','zsh','fish','dash'] and not children
+print(json.dumps({'unused':ok}))
+`;
 export const captureProcessesScript = common + `
 root=pane(sys.argv[1]);known={}
 for attempt in range(10):
