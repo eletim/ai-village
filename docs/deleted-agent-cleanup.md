@@ -27,3 +27,5 @@ receiptのunknownは停止成功ではありません。保存済みreceiptと�
 ## 既存セッション
 
 help、agents instructions、停止/登録解除失敗の案内と次の正式入力の操作案内から発見できます。実行中ターンへの注入や人間本文の変更は行いません。未対応PurpleMuxの反映・再起動は別途許可が必要です。
+
+新規の所有捕捉は実行先ホストのbootを保存します。取得失敗は推測で補わずエラーにします。対応PurpleMuxは新規起動receipt・専用シェルにもbootを保存します。旧runtimeは、保存済み起動receiptのbootとoperation/slot/workspace/tab、記録されたroot PID/開始世代が実測で一致する場合に限り裏付けとして利用します。`bootEvidence`に出所を示し、rawの`recordedBootPresent:false`は保持します。矛盾するboot、rootの消失・再利用、証拠欠落は拒否します。専用シェルへruntimeの裏付けを流用しません。
