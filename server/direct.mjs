@@ -1,3 +1,4 @@
+import {registrationGuidance,registrationError} from './registration-guidance.mjs';
 import {resetPlan,prepareReset,advanceReset,resumeReset,resetHeld} from './runtime-reset.mjs';
 import {verifyVillageStartup} from './startup-format.mjs';
 import {requireWorkplace} from './workplace.mjs';
@@ -338,7 +339,7 @@ export class DirectAgents {
       catch(error){connectionAccess={runtime:a.villageConnection||null,error:error.message};}
       connectionAccess.note='設定変更は既存セッションへ反映されません。既存契約は保持し、必要な新セッションへの移行は別途承認してください。';
     }
-    return {agentId:id,...(connectionAccess?{connectionAccess}:{}),envelope:structuredClone(a.inputEnvelope||{mode:'migration-required'}),requiredContract:startupContract(a),newSessionContract:installContract(a),
+    return {agentId:id,registrationGuidance,...(connectionAccess?{connectionAccess}:{}),envelope:structuredClone(a.inputEnvelope||{mode:'migration-required'}),requiredContract:startupContract(a),newSessionContract:installContract(a),
       requiresFreshSession:a.inputEnvelope?.mode!=='startup-v2'||a.runtimeUpgrade?.state==='prepared'||!contractIdentity(a).matches,
       contractIdentity:contractIdentity(a),tracking:tracking.map(r=>({runId:r.id,state:modelOf(r).state.kind,requestId:r.humanRequestId})),
       initialInput:a.initialInput?{state:'awaiting-first-input',repair:{operation:'agents prepare-runtime',agentId:id,revision:a.metadataRevision||0},note:'未起動を照合できる場合だけ契約を再配置します。起動不明には適用しません。'}:null,
@@ -758,7 +759,7 @@ export class DirectAgents {
       // Refresh this semantic reminder on each conversation input, including existing sessions.
       // The program cannot infer a policy acknowledgement from arbitrary answer prose.
       const replyGuidance=r.conversationId&&startupContract(a)===5?'返答の通知区分: 方針の了承・着手予告・依頼しただけ・作業中の報告だけなら、返答前に village conversations display \''+JSON.stringify({conversationId:r.conversationId,actorRunId:r.id,operationId:'display-progress-'+r.id,expectedVersion:0,mode:'progress'})+'\' を実行してください。既に指定済みならconversations getでdisplayVersionを確認します。これは仕事完了の申告ではありません。成果の回答・通常の相談への実質的な回答・人間に必要な判断/質問・障害報告は一律に抑制せず、通常replyで返してください。未指定のreplyは「完了」の証拠ではありません。\n\n':'';
-      const body=ordinary?this.flow.workerPrompt(r,workerGuide):coordinator?this.flow.coordinatorPrompt(r,workerGuide):([4,5].includes(startupContract(a))&&!plain?this.connectionRules(a).startup()+'\n':'')+secretaryRole+replyGuidance+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
+      const body=ordinary?this.flow.workerPrompt(r,workerGuide):coordinator?this.flow.coordinatorPrompt(r,workerGuide):([4,5].includes(startupContract(a))&&!plain?this.connectionRules(a).startup()+'\n':'')+secretaryRole+replyGuidance+(r.conversationId&&startupContract(a)===5?registrationGuidance+'\n\n':'')+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
       // Legacy work already includes sessionHandover in flow.context. Plain prompts do not.
       const handover=(plain||ordinary||coordinator)&&r.runtimeHandover?'\n\n新セッションへの引継ぎ（追加許可ではありません）:\n'+JSON.stringify(r.runtimeHandover):'';
       const text=a.provider==='codex'?(body+handover).trim():body+handover;
@@ -1039,7 +1040,7 @@ export class DirectAgents {
       }
       await this.save();
       });
-    }catch(e){if(e.persistenceFailure)throw e;await this.persist(async()=>{agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='終了結果不明。'+e.message+' 再度終了を選ぶと対象tabの存在を照合します。';await this.save();});}
+    }catch(e){if(e.persistenceFailure)throw e;await this.persist(async()=>{agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='終了結果不明。'+e.message+'\n'+registrationGuidance;await this.save();});}
     return a;
-  });}
+  }).catch(error=>{throw registrationError(error);});}
 }

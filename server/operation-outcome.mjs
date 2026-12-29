@@ -1,3 +1,4 @@
+import {registrationGuidance} from './registration-guidance.mjs';
 // Response-only projections of existing receipts. No new persisted state or retry policy.
 import {agentControls} from './agent-lifecycle.mjs';
 export function executionReceipt(r){
@@ -23,7 +24,7 @@ export function operationOutcome(name,v){
  if(name==='agents adopt-runtime')return v.candidate?result(v.state,false,v.error||'セッション交換の結果を確認できません。','agents instructionsで保存済みcandidateと旧所有を確認してください。新規作成・再送をしないでください。',false):result('adopted',true,'同じAgentへ検証済み新契約と実行先を採用しました。モデル応答・業務完了とは別です。','既存queuedの配送・native受付をstatusで確認してください。');
  if(name==='agents stop'){
   const complete=agentControls(v).state==='terminated'&&v.processVerification?.remainingOwned===0;
-  return result(complete?'stopped':'unknown',complete,complete?'管理対象tabと記録した所有プロセスの停止を確認しました。':v.error||'所有プロセスの停止を確認できません。','agents instructionsで所有記録と停止結果を確認してください。仕事の成功・取消は別です。',complete);
+  return result(complete?'stopped':'unknown',complete,complete?'管理対象tabと記録した所有プロセスの停止を確認しました。':v.error||'所有プロセスの停止を確認できません。','agents instructionsで所有記録と停止結果を確認してください。仕事の成功・取消は別です。'+(complete?'':'\n'+registrationGuidance),complete);
  }
  if(name==='projects create'){
   const complete=!v.workspaceError&&(v.workspaceMode!=='project'||v.workspaceBindings?.some(b=>b.state==='ready'&&b.workspaceId));

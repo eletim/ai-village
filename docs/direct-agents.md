@@ -106,3 +106,11 @@ village agents unregister AGENT_ID '{"operationId":"example-retirement","revisio
 ```
 
 計画が変わった場合は対象を照合し直す。応答不明なら `village agents deletion AGENT_ID` で保存済みreceiptを読取確認し、自動再送しない。`village agents list` から対象が外れたことを確認し、解除した役割と打ち切った仕事を報告する。村の追跡を終えても接続先で処理が続く可能性がある。未送信分は取り消し、送信済みの仕事は停止未確認として扱う。履歴と成果物を残し、同じ入力を再送しない。
+
+### 既存セッションで登録解除経路を見つける
+
+停止失敗のerror/outcome.next、停止照合の拒否とoutcome.next、help、`agents instructions AGENT_ID` のregistrationGuidanceに同じ手順を表示します。現行契約5の既存会話セッションには次の通常入力の運用案内にも追加します。人間入力本文や保存済み履歴、起動契約hashは変更せず、案内だけの追加入力・再送・再初期化はしません。
+
+人間が削除を指示し対象が一意なら、停止確認を待たず `agents unregister-plan` で照合できます。canUnregister=trueならoperationId/revisionによる登録解除、影響がある場合だけ許可範囲を照合してretirePlanHashを使用します。単なる停止指示は登録解除の許可ではありません。案内は自動削除や意味判定の仕組みではなく、秘書が指示と計画を照合するためのものです。人間の実機再試験は別途必要です。
+
+旧契約3等の入力形式は維持します。旧セッションでもhelp・agents instructions・停止失敗案内は現在の実装から読めます。
