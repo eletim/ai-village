@@ -1,5 +1,6 @@
 import {modelOf} from './run-lifecycle.mjs';
 import {stoppedRuntimeEvidence} from '../src/stopped-runtime.js';
+const recovery='。明示許可された打ち切り・登録解除は village agents unregister-plan AGENT_ID で影響を照合し、agents unregister を使用してください。停止は未確認として扱います';
 const fail=(message,status=409)=>{throw Object.assign(Error(message),{status});};
 export async function deleteAgent(d,id,input){return d.locked('projects',async()=>{
  if(!input||typeof input.operationId!=='string'||!/^[\w-]{8,100}$/.test(input.operationId)||!Number.isInteger(input.revision)||Object.keys(input).some(k=>!['operationId','revision'].includes(k)))fail('operationIdとrevisionが必要です',400);
@@ -11,10 +12,10 @@ export async function deleteAgent(d,id,input){return d.locked('projects',async()
   }
   if(d.agentDeleting(a))fail('削除処理中または削除済みです');
   if((a.metadataRevision||0)!==input.revision)fail('Agentが更新されています');
-  if(d.conversations.pendingForAgent(id))fail('会話へ戻る未完了の仕事・配送があるAgentは削除できません。依頼の処理方針を先に確認してください');
+  if(d.conversations.pendingForAgent(id))fail('会話へ戻る未完了の仕事・配送があるAgentは削除できません。依頼の処理方針を先に確認してください'+recovery);
   const led=d.data.projects.filter(p=>!p.deletedAt&&p.leaderAgentId===id);
-  if(led.length)fail('Projectのリーダーに設定されています。先にリーダーを解除してから削除してください: '+led.map(p=>p.name||p.id).join(', '));
-  if(d.data.requests.some(q=>q.requestGraph?.nodes.some(n=>n.assignee===id&&['active','waiting','review','submitted'].includes(n.state.kind)))||d.data.runs.some(r=>r.agentId===id&&['queued','sent','running'].includes(modelOf(r).state.kind)))fail('未完了の依頼があるAgentは削除できません。依頼を確認し、正式に完了または打切りを判断してください');
+  if(led.length)fail('Projectのリーダーに設定されています。先にリーダーを解除してから削除してください: '+led.map(p=>p.name||p.id).join(', ')+recovery);
+  if(d.data.requests.some(q=>q.requestGraph?.nodes.some(n=>n.assignee===id&&['active','waiting','review','submitted'].includes(n.state.kind)))||d.data.runs.some(r=>r.agentId===id&&['queued','sent','running'].includes(modelOf(r).state.kind)))fail('未完了の依頼があるAgentは削除できません。依頼を確認し、正式に完了または打切りを判断してください'+recovery);
   // Persist the write fence and single stop intent before any external operation.
   a.deletion={...input,status:'running',startedAt:new Date().toISOString(),stopResult:{status:'attempting'}};
   d.updateAvailability(a);await d.save();attempt=true;

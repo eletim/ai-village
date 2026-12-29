@@ -88,3 +88,21 @@ E-ryzen（村長PC）のローカルPurpleMuxとE-frontierのSSH接続を同じ�
 所有PID世代を保存済みの場合だけ、再利用を照合して停止を一度試みます。PID世代を確認できない、タブ不在、遠隔不通、停止失敗でも、`status:deleted` / `managementResult:retired` として登録を整理します。`stopResult.status`（confirmed/unconfirmed）と `residualCandidate` を別々に確認してください。登録削除は停止成功を意味しません。履歴・成果物・作業ファイルは保持し、旧Agentの操作権限と配送を拒否します。
 
 応答不明なら `agents deletion AGENT_ID` または `GET /api/direct/agents/AGENT_ID/delete` で保存済みreceiptを読取確認し、自動再送しません。同一operationIdで記録を照合する場合、既に試みた停止は繰り返しません。過去版のpartialや停止中断も不明として記録し、停止再送なしで登録整理します。後日の残存停止は、保存PID世代・所有を確認した別の明示操作です。同じOS権限での直接ファイル/外部操作は管理フェンスだけでは隔離できません。[移行案内](upgrading.md) の残存実行の扱いに従ってください。
+
+### 接続不能なAgentを秘書が登録解除する
+
+対象が故障していても、停止や復帰を待つ必要はない。村長が削除を指示した対象を、秘書が次の手順で整理する。
+
+1. `village agents unregister-plan AGENT_ID` で名前、Project、ID、revisionを照合する。接続先への問い合わせは行わない。
+2. `canUnregister` が true なら、登録だけを外せる。通常削除が途中で止まった場合も使える。
+3. 未完了の仕事やリーダー指定がある場合は、`impact` の内容を村長の指示と照合する。対象の仕事に従属する子仕事も打ち切る。秘書自身を削除する場合は、その会話から依頼した未完了の仕事も対象になる。範囲外の仕事まで巻き込む場合は実行前に判断を求める。
+4. 下記のどちらか一方を使う。revisionとretirePlanHashには計画の値を、operationIdには今回専用のIDを使う。
+
+```sh
+# 登録だけを削除
+village agents unregister AGENT_ID '{"operationId":"example-registration","revision":0}'
+# 計画に含まれるリーダー指定の解除、仕事の打ち切り、登録削除をまとめて保存
+village agents unregister AGENT_ID '{"operationId":"example-retirement","revision":0,"retirePlanHash":"計画に表示された値"}'
+```
+
+計画が変わった場合は対象を照合し直す。応答不明なら `village agents deletion AGENT_ID` で保存済みreceiptを読取確認し、自動再送しない。`village agents list` から対象が外れたことを確認し、解除した役割と打ち切った仕事を報告する。村の追跡を終えても接続先で処理が続く可能性がある。未送信分は取り消し、送信済みの仕事は停止未確認として扱う。履歴と成果物を残し、同じ入力を再送しない。

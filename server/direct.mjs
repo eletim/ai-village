@@ -943,6 +943,7 @@ export class DirectAgents {
     }
   }
   async poll(a){
+    if(a.deletedAt&&a.deletion?.mode==='registration-only')return;
     if(this.locks.has(a.id)||!a.tabId||a.agentModel?.intent==='stop'&&a.agentModel.observation?.process==='absent')return;
     return this.locked(a.id,()=>this.observe(a));
   }

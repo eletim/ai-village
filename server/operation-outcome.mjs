@@ -33,6 +33,8 @@ export function operationOutcome(name,v){
   const complete=!!(v.workspaceId&&v.tabId&&v.sessionName&&v.inputEnvelope?.mode==='startup-v2'&&!v.error);
   return result(complete?'created':'unknown',complete,complete?'登録・実行先・起動契約を準備しました。native入力受付はまだ保証しません。':v.error||'登録済みですが実行先・起動契約の準備結果を確認できません。','agents instructionsで登録済みAgentを確認してください。応答不明の作成を別IDで繰り返さないでください。',complete);
  }
+ if(name==='agents unregister'||(name==='agents delete'&&v.mode==='registration-only'))
+  return result('deleted',true,v.retired?'指定されたリーダー解除・打ち切りと登録削除を保存しました。接続先の停止は未確認です。':'村の登録だけ削除しました。プロセスの停止は未確認です。','接続先にプロセスが残っている可能性があります。',true);
  if(name==='agents delete'&&v.managementResult==='retired'){
   return result('deleted',true,v.stopResult?.status==='confirmed'?'管理登録の整理と所有プロセスの停止を確認しました。履歴は保持しています。':'管理登録を整理しました。停止は未確認です。外部プロセスの残存候補を確認してください。','停止の再送はしません。stopResultとresidualCandidateを確認してください。',true);
  }
