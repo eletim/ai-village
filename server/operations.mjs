@@ -1,3 +1,4 @@
+import {recoveryList,recoveryRead,recoveryWrite,recoveryGuidance} from './result-recovery.mjs';
 import {cleanupPlan,cleanupAgent,cleanupGuidance} from './agent-cleanup.mjs';
 import {registrationGuidance} from './registration-guidance.mjs';
 import {unregisterAgent,unregisterPlan} from './agent-unregister.mjs';
@@ -100,6 +101,9 @@ export class VillageOperations {
       ...(direct?[
         {name:'reports status',usage:'reports status (village-wide; applies to new requests only)',run:args=>{if(args.length)throw inputError('引数は不要です');return direct.flow.reportStatus();}},
         {name:'reports configure',usage:'reports configure true|false (default OFF; saved settings preserved; no replay of existing requests)',mutation:true,run:args=>{if(args.length!==1)throw inputError('true/falseを指定してください');return direct.flow.configureReport(JSON.parse(args[0]));}},
+        {name:'requests recovery-list',usage:'requests recovery-list [JSON {projectId,humanRequestId,offset,limit}] '+recoveryGuidance,run:args=>recoveryList(direct,args.length?JSON.parse(args[0]):{})},
+        {name:'requests recovery-read',usage:'requests recovery-read JSON {humanRequestId,workId,targetRunId} (read only)',run:args=>recoveryRead(direct,JSON.parse(args[0]))},
+        ...['append','decide'].map(kind=>({name:'requests recovery-'+kind,usage:'requests recovery-'+kind+' JSON {humanRequestId,workId,targetRunId,actorRunId,operationId,revision,boundary,identityHash,...} '+recoveryGuidance,mutation:true,run:args=>recoveryWrite(direct,kind,JSON.parse(args[0]))})),
         {name:'requests list',usage:'requests list [AGENT_ID]',run:args=>{if(args.length>1)throw inputError('Agent IDは1つまで');return direct.flow.list(args[0]);}},
         ...['wait','resolveWait'].map(name=>({name:'requests '+name,usage:'requests '+name+' JSON {humanRequestId,workId,actorRunId,operationId,reason,target?,resumeOn?,checkAt?,waitId?} 共通待ち記録。確認時刻は失敗/停止の期限ではない。',mutation:true,run:args=>direct.flow[name](JSON.parse(args[0]))})),
         {name:'requests get',usage:'requests get HUMAN_REQUEST_ID',run:args=>{if(args.length!==1)throw inputError('依頼IDを指定');return direct.flow.get(args[0]);}},
