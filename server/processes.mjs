@@ -6,7 +6,7 @@ const common = `import os,json,sys,subprocess,signal,time
 def info(pid):
  try:
   text=open('/proc/'+str(pid)+'/stat').read(); tail=text[text.rfind(')')+2:].split()
-  return {'pid':int(pid),'parent':int(tail[1]),'start':tail[19],'state':tail[0]}
+  return {'pid':int(pid),'parent':int(tail[1]),'start':tail[19],'state':tail[0],'bootId':open('/proc/sys/kernel/random/boot_id').read().strip()}
  except (OSError,ValueError): return None
 
 def inventory():

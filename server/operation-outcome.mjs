@@ -22,6 +22,11 @@ export function operationOutcome(name,v){
  }
  if(name==='agents prepare-runtime')return result(v.state,false,'準備状態を保存しました。実セッション交換・入力受付は保証しません。','agents instructionsで阻害理由を確認し、必要な正式stop/adopt-runtime（交換）を行ってください。');
  if(name==='agents adopt-runtime')return v.candidate?result(v.state,false,v.error||'セッション交換の結果を確認できません。','agents instructionsで保存済みcandidateと旧所有を確認してください。新規作成・再送をしないでください。',false):result('adopted',true,'同じAgentへ検証済み新契約と実行先を採用しました。モデル応答・業務完了とは別です。','既存queuedの配送・native受付をstatusで確認してください。');
+ if(name==='agents cleanup'){
+  const items=v.result?.items||[],plan=v.result?.plan?.items||[];
+  const complete=v.state==='received'&&items.length>0&&items.every(i=>i.state==='done'||i.state==='skipped'&&['absent','zombie'].includes(plan.find(p=>p.id===i.id)?.status));
+  return result(complete?'cleaned':v.state==='unknown'?'unknown':'partial',complete,complete?'対象ごとの掃除結果を保存しました。履歴・登録解除状態は保持しています。':'掃除には未実施・拒否・不明の対象があります。対象ごとの理由を確認してください。','agents cleanup-receipt AGENT_ID で保存結果を確認。応答不明の掃除を盲目的に再送しないでください。',complete);
+ }
  if(name==='agents stop'){
   const complete=agentControls(v).state==='terminated'&&v.processVerification?.remainingOwned===0;
   return result(complete?'stopped':'unknown',complete,complete?'管理対象tabと記録した所有プロセスの停止を確認しました。':v.error||'所有プロセスの停止を確認できません。','agents instructionsで所有記録と停止結果を確認してください。仕事の成功・取消は別です。'+(complete?'':'\n'+registrationGuidance),complete);
