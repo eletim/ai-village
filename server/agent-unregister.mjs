@@ -15,7 +15,7 @@ function affectedWork(q,id,ownsConversation){
   more=false;
   for(const w of nodes)if(targets.has(w.parentId)&&!targets.has(w.id)){targets.add(w.id);more=true;}
  }
- return nodes.filter(w=>targets.has(w.id)&&open(w)).map(w=>({id:w.id,agentId:w.assignee,state:w.state.kind,currentRunId:w.currentRunId}));
+ return nodes.filter(w=>targets.has(w.id)&&open(w)).map(w=>({id:w.id,agentId:w.assignee,state:w.state.kind,currentRunId:w.currentRunId,reservation:w.selfResume?.current||null,waits:(w.waits||[]).filter(x=>!x.resolvedAt)}));
 }
 
 export function unregisterPlan(d,id){
@@ -47,7 +47,8 @@ export function unregisterPlan(d,id){
  const impact={leaderProjects,requests,runs,pending,projectDeletionId:projectDeletion?.operationId||null};
  const retirePlanHash=unavailable?null:createHash('sha256').update(JSON.stringify({id,revision,impact})).digest('hex');
  return {agentId:id,name:a.name,projectId:a.projectId,revision,blockers,canUnregister:!blockers.length,impact,retirePlanHash,
-  warning:'接続先のプロセスは停止しません。履歴・成果物は残ります。',
+  managementAction:'force-management-end',canRetire:!!retirePlanHash,
+  warning:'接続先のプロセスは停止しません。停止は未確認・残存可能性あり。履歴・成果物は残ります。',
   retirement:'retirePlanHashを指定すると表示したリーダー指定を解除し、対象の仕事と配下を打ち切り、村での追跡を終了します。実行済みの外部操作は取り消されません。'};
 }
 
@@ -75,7 +76,7 @@ export async function unregisterAgent(d,id,input){
  if(!input||typeof input.operationId!=='string'||!/^[-\w]{8,100}$/.test(input.operationId)||!Number.isInteger(input.revision)||Object.keys(input).some(k=>!['operationId','revision','retirePlanHash'].includes(k)))fail('operationIdとrevisionが必要です',400);
  const forced='retirePlanHash' in input;
  if(forced&&(typeof input.retirePlanHash!=='string'||!input.retirePlanHash))fail('解除計画を確認してください',400);
- return d.locked('projects',()=>d.locked(id,()=>d.persist(async()=>{
+ return d.locked('projects',()=>d.locked(id,()=>d.locked('request-graph',()=>d.persist(async()=>{
   const a=d.agent(id),old=a.deletion;
   if(old?.mode==='registration-only'&&old.operationId===input.operationId&&old.revision===input.revision&&old.retirePlanHash===input.retirePlanHash)return structuredClone(old);
   if(old?.operationId===input.operationId)fail('以前の削除操作とは別のoperationIdを指定してください');
@@ -86,9 +87,9 @@ export async function unregisterAgent(d,id,input){
   const at=new Date().toISOString();
   if(forced)retire(d,plan.impact,at,input.operationId);
   a.deletion={...input,mode:'registration-only',status:'deleted',startedAt:at,managementResult:'retired',
-   stopResult:{status:'unconfirmed',reason:plan.warning},residualCandidate:true,...(old?{previousDeletion:old}:{}),...(forced?{retired:plan.impact}:{})};
+   stopResult:{status:'unconfirmed',reason:plan.warning,previousObservation:{error:a.error||null,observation:structuredClone(a.agentModel?.observation||null)}},residualCandidate:true,...(old?{previousDeletion:old}:{}),...(forced?{retired:plan.impact}:{})};
   a.deletedAt=at;a.metadataRevision=plan.revision+1;
   d.updateAvailability(a);await d.save();
   return structuredClone(a.deletion);
- })));
+ }))));
 }

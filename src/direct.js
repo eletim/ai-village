@@ -1,3 +1,4 @@
+import {managementEndInput,managementEndText,managementEndExecute,managementEndReceipt} from './management-end.js';
 import {InputTiming} from './input-timing.js';
 const inputTiming=new InputTiming({report:body=>fetch('/api/direct/human/input-timing',{method:'POST',headers:{'Content-Type':'application/json','X-Village-Human-UI':'1'},body:JSON.stringify(body),keepalive:true}).catch(()=>{})});
 import {agentStatus,activeTerminalLink} from './agent-status.js';
@@ -560,6 +561,7 @@ function openMetadata(id){
  const f=$('#metadata-form');f.elements.name.value=a.name;projectOptions(f.elements.projectId);f.elements.projectId.value=a.projectId||'';
  $('#manage-requests').dataset.requestComposition=id;
  $('#metadata-id').textContent=a.name+' · '+a.id;$('#stop-form').reset();$('#stop-form button').disabled=!a.tabId;
+ $('#management-end-form').reset();$('#management-end-submit').disabled=true;$('#management-end-impact').textContent='';$('#management-end-result').textContent='';managementPlan=null;
  $('#agent-delete-form').reset();$('#agent-delete-form').hidden=false;delete $('#agent-delete-form').dataset.attempted;$('#agent-delete-result').textContent='';
  $('#metadata-dialog .dialog-error').textContent='';$('#metadata-dialog').showModal();
 }
@@ -573,6 +575,28 @@ $('#agent-delete-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;
  $('#agent-delete-result').textContent=result.stopResult?.status==='confirmed'?'登録削除と所有プロセスの停止を確認しました。履歴は保持しています。':'登録を削除しました。停止は未確認で、外部プロセスが残っている可能性があります。'+(result.stopResult?.reason||'');
  f.hidden=true;
  });};
+let managementPlan=null;
+const managementAttemptKey=id=>'village-management-end:'+id;
+async function managementCall(argv){
+ const response=await fetch('/api/village',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({argv}),signal:AbortSignal.timeout(30000)});
+ const value=await response.json();if(!response.ok||!value.ok)throw Error(value.error||'管理終了結果を確認できません。保存結果を照会してください。');return value.result;
+}
+$('#management-end-plan').onclick=()=>action($('#management-end-form'),async()=>{
+ if(sessionStorage.getItem(managementAttemptKey(metadataId)))throw Error('前の操作を先に保存結果から照会してください。再送していません。');
+ const id=metadataId,plan=await managementCall(['agents','unregister-plan',id]);if(metadataId!==id)return;
+ managementPlan=plan;$('#management-end-impact').textContent=managementEndText(plan);$('#management-end-submit').disabled=!plan.canRetire;
+});
+$('#management-end-form').onsubmit=e=>{e.preventDefault();action(e.currentTarget,async()=>{
+ const id=metadataId;if(managementPlan?.agentId!==id)throw Error('先に対象の影響を確認してください。');
+ const input=managementEndInput(managementPlan,newRequestId());$('#management-end-submit').disabled=true;
+ const receipt=await managementEndExecute(managementCall,id,input,{attempted:!!sessionStorage.getItem(managementAttemptKey(id)),recordAttempt:x=>sessionStorage.setItem(managementAttemptKey(id),JSON.stringify(x))});
+ $('#management-end-result').textContent='村側の管理終了を保存しました。仕事は成功ではなく打ち切りです。外部停止は未確認・プロセス残存可能性あり。操作ID: '+receipt.operationId;
+ });};
+$('#management-end-receipt').onclick=()=>action($('#management-end-form'),async()=>{
+ const input=JSON.parse(sessionStorage.getItem(managementAttemptKey(metadataId))||'null');
+ const result=await managementEndReceipt(managementCall,metadataId,input);
+ $('#management-end-result').textContent=result.matched?'保存済み管理終了を確認しました。外部停止は未確認。操作ID: '+result.receipt.operationId:'この操作IDの保存結果は確認できません。自動再送しません。CLI agents deletionで照合してください。';
+});
 function openProjects(){
  const f=$('#project-form');options(f.elements.id,[{id:'',name:'新規作成'},...orderedProjects(state.projects||[]).map(p=>({...p,name:p.name+(p.suspended?'（休止中）':'')}))]);f.elements.id.value='';f.elements.name.value='';projectRevision=0;$('#delete-project').disabled=true;delete f.dataset.requestId;$('#projects-dialog').showModal();
 }
@@ -617,7 +641,7 @@ async function api(path,body,method='POST',signal){
  const response=await fetch('/api/direct'+path,{method,signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json',...(path.startsWith('/human/')?{'X-Village-Human-UI':'1'}:{})},...(body?{body:JSON.stringify(body)}:{})});
  const value=await response.json();if(!response.ok)throw Object.assign(Error(value.error||'操作に失敗しました'),{status:response.status,result:value});return value;
 }
-async function action(form,fn){const buttons=[...form.querySelectorAll('button')],card=form.closest('.agent-panel');if(card)card.dataset.pending='true';if(form.matches('[data-send]')){form.dataset.sending='true';const send=form.querySelector('[type=submit]');send.innerHTML=actionSVG('send');send.setAttribute('aria-busy','true');send.setAttribute('aria-label','送信中…');send.title='送信中…';}buttons.forEach(b=>b.disabled=true);$('#error').textContent='';$('#operation-status').textContent='';document.querySelectorAll('.dialog-error').forEach(el=>el.textContent='');try{await fn();await refresh(true);}catch(e){const target=document.querySelector('dialog[open] .dialog-error')||$('#error');target.textContent=e.message;}finally{delete form.dataset.sending;if(card)card.dataset.pending='false';buttons.forEach(b=>b.disabled=false);if(state)renderBoard();}}
+async function action(form,fn){const buttons=[...form.querySelectorAll('button')],card=form.closest('.agent-panel');if(card)card.dataset.pending='true';if(form.matches('[data-send]')){form.dataset.sending='true';const send=form.querySelector('[type=submit]');send.innerHTML=actionSVG('send');send.setAttribute('aria-busy','true');send.setAttribute('aria-label','送信中…');send.title='送信中…';}buttons.forEach(b=>b.disabled=true);$('#error').textContent='';$('#operation-status').textContent='';document.querySelectorAll('.dialog-error').forEach(el=>el.textContent='');try{await fn();await refresh(true);}catch(e){const target=document.querySelector('dialog[open] .dialog-error')||$('#error');target.textContent=e.message;}finally{delete form.dataset.sending;if(card)card.dataset.pending='false';buttons.forEach(b=>b.disabled=false);if(form.id==='management-end-form')$('#management-end-submit').disabled=!managementPlan?.canRetire||!!sessionStorage.getItem(managementAttemptKey(metadataId));if(state)renderBoard();}}
 function places(){const w=state?.workshops.find(w=>w.id===$('#agent-form [name=workshopId]').value);options($('#agent-form [name=cwd]'),(w?.workplaces||[]).map(p=>({id:p,name:p})));}
 function recoveryListHTML(recovery){
  if(!recovery.length)return '';
