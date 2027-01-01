@@ -1,7 +1,8 @@
+import {registrationGuidance} from './registration-guidance.mjs';
 import {verifyAbsentProcessesScript} from './processes.mjs';
 import {releaseProjectShell} from './project-workspaces.mjs';
 import {recordStopObservation} from './agent-lifecycle.mjs';
-const fail=message=>{throw Object.assign(Error(message),{status:409});};
+const fail=message=>{throw Object.assign(Error(message+'\n'+registrationGuidance),{status:409});};
 export function exitedLaunchProcesses(a,r,b,e){
  const slot=b?.slots?.[a.managedSlot?.id],receipt=e?.receipt,spawned=e?.stages?.spawned;
  if(!r||r.agentId!==a.id||!['ended','cancelled'].includes(r.runModel?.state.kind)||

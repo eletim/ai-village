@@ -53,3 +53,31 @@ for(const boundary of ['stop','prepare','adopt','rotation-persist','final-persis
  if(mutation==='work')assert.deepEqual(d.data.requests[0].requestGraph.nodes[0],{id:'late-work',state:{kind:'active'},inbox:[{id:'late-input',text:'keep'}]});
  const counts=[d.stops,d.adopts];assert.equal((await advanceReset(d,o.id)).state,'blocked');assert.deepEqual([d.stops,d.adopts],counts);
 });
+
+test('fresh start retires unknown remote runtimes, preserves history and never retries stop',async t=>{
+ const {d,a,p}=await fixture(t);p.workspaceMode='legacy';delete a.tabId;let calls=0;d.stop=async()=>{calls++;throw Error('remote unreachable');};
+ const x={operationId:'fresh-reset-0001',planHash:resetPlan(d).planHash,reason:'explicit fresh start',force:true,freshStart:true};
+ const o=await prepareReset(d,x);assert.equal(a.runtimeRetiredTo,'fresh-start:'+o.id);assert.equal(a.terminatedAt,undefined);
+ const r=await advanceReset(d,o.id);assert.equal(r.state,'prepared');assert.equal(r.members[0].stopAttempt.status,'unconfirmed');assert.equal(r.members[0].residualCandidate,true);assert.equal(p.workspaceBindings.length,0);assert.equal(d.adopts,0);
+ await advanceReset(d,o.id);await resumeReset(d,o.id);await advanceReset(d,o.id);await prepareReset(d,x);assert.equal(calls,1);assert.equal(a.terminatedAt,undefined);assert.equal(d.data.agents.length,1);assert.ok((await readFile(o.backup)).length);assert.equal(p.workspaceResetHistory[0].bindings[0].workspaceId,'ws-old');
+});
+test('fresh start resumed after ambiguous stop never sends a second stop',async t=>{
+ const {d}=await fixture(t);const o=await prepareReset(d,{operationId:'fresh-crash-0001',planHash:resetPlan(d).planHash,reason:'test',force:true,freshStart:true});
+ d.data.runtimeResets[0].members[0].stage='stopping';d.data.runtimeResets[0].members[0].stopAttempt={status:'attempting'};
+ const r=await advanceReset(d,o.id);assert.equal(d.stops,0);assert.equal(r.members[0].stopAttempt.status,'unconfirmed');assert.equal(r.state,'prepared');
+});
+test('fresh start fences old actor and observation before stop; original input remains',async t=>{
+ const f=await workFixture(t),d=f.service;d.projectGuides.get=async()=>({available:true,content:'isolated',hash:'fixture'});const r=await d.flow.start(f.agents[0].id,{requestId:'fresh-old-actor',instruction:'preserve original'});await f.submit(r);
+ const before=JSON.stringify(r.runModel),count=f.sent.length;
+ const o=await prepareReset(d,{operationId:'fresh-authority-0001',planHash:resetPlan(d).planHash,reason:'fresh',force:true,freshStart:true});
+ await assert.rejects(d.flow.actor(d.flow.root(r.humanRequestId),d.flow.work(d.flow.root(r.humanRequestId),r.workId),r.id),/旧ランタイム/);
+ assert.equal((await d.observe(f.agents[0])).available,false);await d.tick();assert.equal(f.sent.length,count);assert.equal(JSON.stringify(r.runModel),before);assert.equal(r.instruction,'preserve original');assert.equal(d.flow.root(r.humanRequestId).runtimeReset.operationId,o.id);
+});
+
+test('fresh reset records mixed successful and failed stops independently',async t=>{
+ const {d,a}=await fixture(t),second={...structuredClone(a),id:'agent-0002'};d.data.agents.push(second);d.agent=id=>d.data.agents.find(a=>a.id===id);
+ const stop=d.stop;d.stop=async id=>{if(id===second.id)throw Error('offline');return stop(id);};
+ const o=await prepareReset(d,{operationId:'fresh-mixed-0001',planHash:resetPlan(d).planHash,reason:'mixed',force:true,freshStart:true});const r=await advanceReset(d,o.id);
+ assert.equal(r.state,'prepared');assert.deepEqual(r.members.map(m=>m.stopAttempt.status),['confirmed','unconfirmed']);assert.deepEqual(r.members.map(m=>m.residualCandidate),[false,true]);assert.equal(second.terminatedAt,undefined);
+ const {agentStatus}=await import('../src/agent-status.js');assert.equal(agentStatus(second).label,'管理退役');
+});

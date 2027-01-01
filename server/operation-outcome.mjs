@@ -1,3 +1,4 @@
+import {registrationGuidance} from './registration-guidance.mjs';
 // Response-only projections of existing receipts. No new persisted state or retry policy.
 import {agentControls} from './agent-lifecycle.mjs';
 export function executionReceipt(r){
@@ -21,9 +22,13 @@ export function operationOutcome(name,v){
  }
  if(name==='agents prepare-runtime')return result(v.state,false,'準備状態を保存しました。実セッション交換・入力受付は保証しません。','agents instructionsで阻害理由を確認し、必要な正式stop/adopt-runtime（交換）を行ってください。');
  if(name==='agents adopt-runtime')return v.candidate?result(v.state,false,v.error||'セッション交換の結果を確認できません。','agents instructionsで保存済みcandidateと旧所有を確認してください。新規作成・再送をしないでください。',false):result('adopted',true,'同じAgentへ検証済み新契約と実行先を採用しました。モデル応答・業務完了とは別です。','既存queuedの配送・native受付をstatusで確認してください。');
+ if(name==='agents cleanup'){
+  // A peer receipt acknowledges bounded effects, never absence of every saved resource.
+  return result(v.state==='received'?'received':'unknown',false,'掃除結果を保存しましたが全対象不在は未確認です。残存/拒否/不明を再計画で照合してください。',v.next?.reason||'agents cleanup-receiptとcleanup-planを照会。停止/掃除を盲目的に再送しない。',v.state==='received');
+ }
  if(name==='agents stop'){
   const complete=agentControls(v).state==='terminated'&&v.processVerification?.remainingOwned===0;
-  return result(complete?'stopped':'unknown',complete,complete?'管理対象tabと記録した所有プロセスの停止を確認しました。':v.error||'所有プロセスの停止を確認できません。','agents instructionsで所有記録と停止結果を確認してください。仕事の成功・取消は別です。',complete);
+  return result(complete?'stopped':'unknown',complete,complete?'管理対象tabと記録した所有プロセスの停止を確認しました。':v.error||'所有プロセスの停止を確認できません。','agents instructionsで所有記録と停止結果を確認してください。仕事の成功・取消は別です。'+(complete?'':'\n'+registrationGuidance),complete);
  }
  if(name==='projects create'){
   const complete=!v.workspaceError&&(v.workspaceMode!=='project'||v.workspaceBindings?.some(b=>b.state==='ready'&&b.workspaceId));
@@ -32,6 +37,11 @@ export function operationOutcome(name,v){
  if(name==='agents create'){
   const complete=!!(v.workspaceId&&v.tabId&&v.sessionName&&v.inputEnvelope?.mode==='startup-v2'&&!v.error);
   return result(complete?'created':'unknown',complete,complete?'登録・実行先・起動契約を準備しました。native入力受付はまだ保証しません。':v.error||'登録済みですが実行先・起動契約の準備結果を確認できません。','agents instructionsで登録済みAgentを確認してください。応答不明の作成を別IDで繰り返さないでください。',complete);
+ }
+ if(name==='agents unregister'||(name==='agents delete'&&v.mode==='registration-only'))
+  return result('deleted',true,v.retired?'指定されたリーダー解除・打ち切りと登録削除を保存しました。接続先の停止は未確認です。':'村の登録だけ削除しました。プロセスの停止は未確認です。','接続先にプロセスが残っている可能性があります。',true);
+ if(name==='agents delete'&&v.managementResult==='retired'){
+  return result('deleted',true,v.stopResult?.status==='confirmed'?'管理登録の整理と所有プロセスの停止を確認しました。履歴は保持しています。':'管理登録を整理しました。停止は未確認です。外部プロセスの残存候補を確認してください。','停止の再送はしません。stopResultとresidualCandidateを確認してください。',true);
  }
  if(name==='projects delete'||name==='agents delete'){
   const complete=v.status==='deleted';

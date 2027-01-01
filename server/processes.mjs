@@ -2,11 +2,13 @@
 // Track descendants before tab close: Codex tools can start a new process group
 // which survives PurpleMux's pane-group kill. PID + Linux starttime prevent reuse.
 const common = `import os,json,sys,subprocess,signal,time
+boot_id=open('/proc/sys/kernel/random/boot_id').read().strip()
+if not boot_id:raise RuntimeError('OS boot identity unavailable')
 
 def info(pid):
  try:
   text=open('/proc/'+str(pid)+'/stat').read(); tail=text[text.rfind(')')+2:].split()
-  return {'pid':int(pid),'parent':int(tail[1]),'start':tail[19],'state':tail[0]}
+  return {'pid':int(pid),'parent':int(tail[1]),'start':tail[19],'state':tail[0],'bootId':boot_id}
  except (OSError,ValueError): return None
 
 def inventory():

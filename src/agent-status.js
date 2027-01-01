@@ -3,6 +3,7 @@ const labels={login_required:'ログイン待ち',reply_wait:'返答待ち',busy
 const descriptions={starting:'専用プロセスの起動を確認しました。初回入力の受付を照合中です。再送せずお待ちください。',login_required:'Claudeの認証期限切れなどによりログインが必要です。現役PurpleMuxタブで /login を完了してください。完了までは通常送信を停止します。',idle:'入力を受け付けられる待機状態です。',stopping:'停止要求を処理しています。プロセスの終了はまだ確認していません。',stop_unknown:'停止の完了を確認できません。対象プロセスと停止結果の照合が必要です。',unknown:'現在の接続・プロセス・セッションを確認できません。待機や業務失敗を意味しません。',send_unknown:'入力が届いたか確認できません。重複実行を避けるため再送せず照合してください。',deleting:'削除要求を処理しています。対象の停止と削除の確認が完了するまで表示します。',delete_failed:'削除処理が完了していません。対象を残して失敗理由を表示しています。',failed:'直近の実行が失敗しました。実行結果の理由を確認してください。'};
 /** Display only. Never changes lifecycle, controls, historical outcomes or receipts. */
 export function agentStatus(a,entries=[],projects=[],online=true){
+ if(a.runtimeRetiredTo)return {state:'retired',label:'管理退役',detail:'旧管理権限は無効です。停止結果は移行記録で確認してください。履歴は保持し、新しいAgentから開始します。'};
  const project=projects.find(p=>p.id===a.projectId),deletion=a.deletion||project?.deletion;
  let state=visualState(a,entries),reason='';
  if(deletion?.status==='partial'){
@@ -25,6 +26,6 @@ export function agentStatus(a,entries=[],projects=[],online=true){
 
 export function activeTerminalLink(a){
  if(Object.hasOwn(a,'terminalLink'))return a.terminalLink;
- if(!a.workspaceId||!a.tabId||a.deletedAt)return null;
+ if(!a.workspaceId||!a.tabId||a.deletedAt||a.runtimeRetiredTo)return null;
  try{const url=new URL(a.terminalUrl||a.connection?.baseUrl);if(!['http:','https:'].includes(url.protocol)||url.username||url.password)return null;url.searchParams.set('workspace',a.workspaceId);url.searchParams.set('tab',a.tabId);return url.href;}catch{return null;}
 }

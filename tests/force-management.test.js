@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {readFile} from 'node:fs/promises';
+import {fixture} from './inbox-fixture.js';
+import {VillageOperations} from '../server/operations.mjs';
+import {managementEndInput,managementEndText,managementEndExecute,managementEndReceipt} from '../src/management-end.js';
+for(const failure of ['unobservable','remote-offline','tab-missing','stop-failed'])test('UI/API retirement ends management independently of '+failure,async t=>{
+ const f=await fixture(t,{workContract:6}),d=f.service,a=f.agents[0];
+ const p=await d.putProject({requestId:randomUUID(),name:'isolated management'});for(const x of f.agents)x.projectId=p.id;
+ d.project(p.id).leaderAgentId=a.id;
+ const r=await d.flow.start(a.id,{requestId:randomUUID(),instruction:'preserve this input'});await f.submit(r);
+ const child=await f.delegate(r,f.agents[2]);
+ await d.flow.selfResume({humanRequestId:r.humanRequestId,workId:r.workId,actorRunId:r.id,operationId:randomUUID(),expectedVersion:0,at:new Date(Date.now()+60000).toISOString(),text:'saved reservation'});
+ a.error=failure;if(failure==='tab-missing')a.tabId=null;
+ let external=0;d.execute=d.pmux=d.stop=async()=>{external++;throw Error(failure);};
+ const ops=new VillageOperations({dir:f.options.dir},null,{direct:d});
+ const server=createServer(async(req,res)=>{let body='';for await(const c of req)body+=c;const v=await ops.execute(JSON.parse(body).argv,'http');res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));});
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+ const call=async argv=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/village',{method:'POST',body:JSON.stringify({argv})});const v=await response.json();if(!v.ok)throw Error(v.error);return v.result;};
+ const plan=await call(['agents','unregister-plan',a.id]);assert(plan.canRetire);assert.match(managementEndText(plan),/saved reservation/);assert(plan.impact.requests[0].works.some(w=>w.id===child.id));
+ const input=managementEndInput(plan,randomUUID());let saved;
+ const result=await managementEndExecute(call,a.id,input,{recordAttempt:x=>{saved=x;}});
+ assert.equal(result.managementResult,'retired');assert.equal(result.stopResult.status,'unconfirmed');assert.equal(result.stopResult.previousObservation.error,failure);assert.equal(external,0);
+ assert.equal(d.project(p.id).leaderAgentId,null);const q=d.flow.root(r.humanRequestId);assert(q.requestGraph.nodes.every(w=>w.state.kind==='withdrawn'));
+ assert.notEqual(q.requestGraph.nodes[0].selfResume.current?.status,'scheduled');assert.equal(d.flow.reporting.pending([q]).length,0);
+ const sent=f.sent.length;await assert.rejects(managementEndExecute(call,a.id,input,{attempted:true,recordAttempt(){throw Error('must not resend');}}),/再送/);
+ assert((await managementEndReceipt(call,a.id,saved)).matched);assert.equal((await call(['agents','unregister',a.id,JSON.stringify(input)])).operationId,input.operationId);
+ await assert.rejects(d.flow.actor(q,d.flow.work(q,r.workId),r.id));const before=structuredClone(r.runModel);await f.complete(r);assert.deepEqual(r.runModel,before);
+ const restored=await f.restart();await restored.tick();assert.equal(f.sent.length,sent);assert.equal(restored.agent(a.id).deletion.operationId,input.operationId);assert.equal(restored.flow.run(r.id).instruction,'preserve this input');
+});
+test('uncertain HTTP outcome is correlated by receipt, not retried',async()=>{
+ const input={operationId:randomUUID(),revision:0,retirePlanHash:'hash'};let count=0,saved,receipt;
+ const call=async argv=>{if(argv[1]==='unregister'){count++;receipt={...input,status:'deleted'};throw Error('response lost');}return receipt;};
+ await assert.rejects(managementEndExecute(call,'agent',input,{recordAttempt:x=>saved=x}),/response lost/);
+ assert((await managementEndReceipt(call,'agent',saved)).matched);assert.equal(count,1);
+ assert.equal((await managementEndReceipt(call,'agent',{operationId:'different'})).matched,false);
+});
+test('management screen exposes plan, explicit impact approval and read-only receipt, separate from stop',async()=>{
+ const html=await readFile('agents.html','utf8'),js=await readFile('src/direct.js','utf8');
+ for(const id of ['management-end-plan','management-end-submit','management-end-receipt'])assert(html.includes(id));
+ assert.match(html,/表示された全影響を承認/);assert.match(html,/通常停止/);assert.match(js,/sessionStorage.setItem/);assert.match(js,/agents','unregister-plan/);
+ assert.throws(()=>managementEndInput({canRetire:false},randomUUID()),/管理終了できません/);
+});
+test('competing management retirements commit only one receipt and keep the other conflict explicit',async t=>{
+ const f=await fixture(t,{workContract:6}),d=f.service,a=f.agents[0],ops=new VillageOperations({dir:f.options.dir},null,{direct:d});
+ const r=await d.flow.start(a.id,{requestId:randomUUID(),instruction:'retirement concurrency'});await f.submit(r);
+ const plan=(await ops.execute(['agents','unregister-plan',a.id])).result;
+ const inputs=[managementEndInput(plan,randomUUID()),managementEndInput(plan,randomUUID())];
+ const results=await Promise.all(inputs.map(x=>ops.execute(['agents','unregister',a.id,JSON.stringify(x)])));
+ assert.equal(results.filter(x=>x.ok).length,1);assert.equal(results.filter(x=>!x.ok).length,1);
+ const winner=results.find(x=>x.ok).result;assert.equal(d.agent(a.id).deletion.operationId,winner.operationId);
+ await f.restart();assert.equal(f.service.agent(a.id).deletion.operationId,winner.operationId);
+});

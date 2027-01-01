@@ -12,8 +12,8 @@ import {purposeView} from '../server/conversation-purpose.mjs';
 import {VillageNotifier} from '../server/notifier.mjs';
 
 const QUOTE='明示依頼としてテスト成果を作ってください。';
-async function setup(t){
- const f=await fixture(t),d=f.service,p=await d.putProject({requestId:randomUUID(),name:'Notification fixture'});
+async function setup(t,options){
+ const f=await fixture(t,options),d=f.service,p=await d.putProject({requestId:randomUUID(),name:'Notification fixture'});
  for(const a of f.agents)a.projectId=p.id;
  await d.putProject({revision:p.revision,leaderAgentId:f.agents[2].id},p.id);
  const suppressed=[];f.options.notifier.suppress=async x=>{suppressed.push(x);return {status:'suppressed'};};
@@ -170,4 +170,22 @@ test('legacy result reply notifies without adoption; historical suppression stay
 test('explicit result progress remains quiet even without accept',async t=>{
  const {f,d,human,job,sentFor}=await setup(t);const h=await human();const receipt=await job(h);await f.complete(h);const reply=await leaderResult(f,receipt);
  await d.conversations.display({conversationId:reply.conversationId,actorRunId:reply.id,operationId:randomUUID(),expectedVersion:0,mode:'progress'});await f.complete(reply);assert.equal(sentFor(reply).length,0);
+});
+
+test('explicit reply cannot notify dispatch-only acknowledgement; display remains visible',async t=>{
+ const {f,d,human,job,sentFor,shown}=await setup(t);
+ const r=await human(QUOTE,{minutes:10});await job(r);
+ await d.conversations.display({conversationId:r.conversationId,actorRunId:r.id,operationId:randomUUID(),expectedVersion:0,mode:'reply'});
+ await f.complete(r);assert.equal(sentFor(r).length,0);assert.equal(r.notificationSuppressed.reason,'work-dispatch-only');assert.equal(shown(r).displayMode,'reply');assert.ok(shown(r).humanAnswer);
+});
+
+test('policy acknowledgements use existing progress classification; real consultation still notifies',async t=>{
+ const {f,d,human,sentFor}=await setup(t,{workContract:6});
+ for(const text of ['引継ぎなしの方針にします','停止失敗でも管理状態を整理する方針です','PurpleMuxも同じ方針にします']){
+  const r=await human(text,{minutes:10});const delivered=f.sent.findLast(x=>x.agentId===r.agentId).text;
+  assert.match(delivered,/方針の了承・着手予告/);assert.match(delivered,/人間に必要な判断\/質問・障害報告/);
+  await d.conversations.display({conversationId:r.conversationId,actorRunId:r.id,operationId:'display-progress-'+r.id,expectedVersion:0,mode:'progress'});
+  await f.complete(r);assert.equal(sentFor(r).length,0);assert.equal(r.notificationSuppressed.reason,'explicit-conversation-progress');
+ }
+ const answer=await human('比較の具体的な回答',{minutes:10});await f.complete(answer);assert.equal(sentFor(answer).length,1);
 });

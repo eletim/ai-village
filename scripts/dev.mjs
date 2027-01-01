@@ -1,3 +1,4 @@
+import {InputTiming} from '../server/input-timing.mjs';
 import {operationResponse} from '../server/operation-outcome.mjs';
 import {checkPageQuery} from '../server/self-check-page.mjs';
 import {ChangeStream} from '../server/change-stream.mjs';
@@ -46,6 +47,7 @@ const notifier = new VillageNotifier({ dir: dir });
 await notifier.init();
 const attachments=new AttachmentStore(dir);await attachments.init();
 const direct = new DirectAgents({dir:dir,remote:remoteExecutor(dir),notifier,attachments,villageUrl:`http://127.0.0.1:${port}`,remoteVillageUrl:process.env.VILLAGE_PUBLIC_ORIGIN||(addresses[1]?`http://${addresses[1]}:${port}`:undefined)});
+const inputTiming=new InputTiming(direct);
 await direct.init();
 const changeStream=new ChangeStream(direct.events);direct.changeStream=changeStream;todos.events.on('change',()=>direct.events.emit('change'));
 const images = new ImageStore(dir);
@@ -87,6 +89,8 @@ const handleRequest = async (req, res) => {
         }
         const entryBodyRoute=pathname.match(/^\/api\/direct\/agents\/([^/]+)\/entry-body$/);
         if(req.method==='GET'&&entryBodyRoute){const params=new URL(req.url,'http://localhost').searchParams;return json(res,200,entryBody(direct.presentation(),entryBodyRoute[1],params.get('entry'),params.get('side')));}
+        const agentDeletionReceipt=pathname.match(/^\/api\/direct\/agents\/([0-9a-f-]{36})\/delete$/);
+        if(req.method==='GET'&&agentDeletionReceipt)return json(res,200,direct.agent(agentDeletionReceipt[1]).deletion||null);
         const deletion=pathname.match(/^\/api\/direct\/projects\/([0-9a-f-]{36})\/(delete-plan|delete)$/);
         if(deletion&&req.method==='GET'&&deletion[2]==='delete-plan')return json(res,200,direct.projectDeletePlan(deletion[1]));
         if(!['POST','PUT'].includes(req.method))return json(res,405,{error:'Method not allowed'});
@@ -94,6 +98,7 @@ const handleRequest = async (req, res) => {
         let body='';for await(const chunk of req){body+=chunk;if(body.length>80000)return json(res,413,{error:'Request too large'});}
         let input;try{input=JSON.parse(body);}catch{return json(res,400,{error:'Invalid JSON'});}
         if(!input || typeof input!=='object')return json(res,400,{error:'Object required'});
+        if(req.method==='POST'&&pathname==='/api/direct/human/input-timing')return json(res,200,await inputTiming.browser(input));
         const guide=pathname.match(/^\/api\/direct\/human\/projects\/([0-9a-f-]{36})\/guide$/);
         if(req.method==='PUT'&&guide)return json(res,200,await direct.putProjectGuide(guide[1],input));
         const runtimePreparation=pathname.match(/^\/api\/direct\/human\/agents\/([0-9a-f-]{36})\/prepare-runtime$/);
@@ -120,6 +125,8 @@ const handleRequest = async (req, res) => {
         if(req.method==='PUT' && pathname==='/api/direct/terminal-links')return json(res,200,await direct.setTerminalLinks(input));
         if(req.method==='POST' && pathname==='/api/direct/workshops')return json(res,201,await direct.putWorkshop(input));
         const workshop=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})$/);
+        const agentDelete=pathname.match(/^\/api\/direct\/agents\/([0-9a-f-]{36})\/delete$/);
+        if(req.method==='POST'&&agentDelete)return operationJSON(res,200,'agents delete',await direct.deleteAgent(agentDelete[1],input));
         const workshopDelete=pathname.match(/^\/api\/direct\/workshops\/([0-9a-f-]{36})\/delete$/);
         if(req.method==='POST'&&workshopDelete)return operationJSON(res,200,'workshops delete',await direct.deleteWorkshop(workshopDelete[1],input));
         if(req.method==='PUT' && workshop)return json(res,200,await direct.putWorkshop(input,workshop[1]));
@@ -132,7 +139,8 @@ const handleRequest = async (req, res) => {
         if(req.method==='PUT' && metadata)return operationJSON(res,200,'name' in input?'agents rename':'agents update',await direct.updateAgent(metadata[1],input));
         if(req.method==='POST' && pathname==='/api/direct/agents')return operationJSON(res,201,'agents create',await direct.create(input));
         const agent=pathname.match(/^\/api\/direct\/agents\/([0-9a-f-]{36})\/(runs|stop|view)$/);
-        if(req.method==='POST' && agent)return operationJSON(res,200,agent[2]==='stop'?'agents stop':'agents '+agent[2],await (agent[2]==='runs'?direct.send(agent[1],input):agent[2]==='view'?direct.viewAgent(agent[1],input):direct.stop(agent[1])));
+        if(req.method==='POST'&&agent?.[2]==='runs'&&input.mode==='conversation'){const r=await direct.send(agent[1],input,'human',{waitDispatch:false});inputTiming.response(res,r,started);return operationJSON(res,200,'agents runs',r);}
+        if(req.method==='POST' && agent)return operationJSON(res,200,agent[2]==='stop'?'agents stop':'agents '+agent[2],await (agent[2]==='runs'?direct.send(agent[1],input,'human',{waitDispatch:false}):agent[2]==='view'?direct.viewAgent(agent[1],input):direct.stop(agent[1])));
         return json(res,404,{error:'Not found'});
       }
       if(pathname==='/api/travel-registry'){

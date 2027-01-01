@@ -1,3 +1,4 @@
+import {registrationGuidance,registrationError} from './registration-guidance.mjs';
 import {resetPlan,prepareReset,advanceReset,resumeReset,resetHeld} from './runtime-reset.mjs';
 import {verifyVillageStartup} from './startup-format.mjs';
 import {requireWorkplace} from './workplace.mjs';
@@ -204,7 +205,7 @@ export class DirectAgents {
     await this.save();
     return {...current,unreviewed:false,attention:false,attentionRequestIds:[]};
   }));}
-  discovery(){return {agents:this.data.agents.filter(a=>!a.deletedAt).map(a=>({...agentIdentity(a),leaderForProjects:this.data.projects.filter(p=>p.leaderAgentId===a.id&&!p.deletedAt).map(p=>p.id),projectId:a.projectId||null,projectName:this.data.projects.find(p=>p.id===a.projectId)?.name||null,metadataRevision:a.metadataRevision||0,displayOrder:a.displayOrder??null})),projects:structuredClone(this.data.projects.filter(p=>!p.deletedAt)),workshops:structuredClone(this.data.workshops),management:{workshopConnection:'PUT /api/direct/workshops/:id {villageConnection:{url?,cliPath,authFile?}|null}; SSH next-session connection only; never include credentials; existing runtimes unchanged',workshopPattern:'PUT /api/direct/workshops/:id {iconPattern:[none|line|diamond x8]}; null resets to stable default; omitted fields preserved',help:'node scripts/village.mjs help',agentUpdate:'PUT /api/direct/agents/:id {revision,name?,projectId?,displayOrder?:integer|null}',projects:'POST /api/direct/projects {requestId,name}; PUT /api/direct/projects/:id {revision,name?,externalNotifications?:boolean (external delivery only; no replay),suspended?:boolean,displayOrder?:integer|null (display only)}',projectDelete:'GET /api/direct/projects/:id/delete-plan; POST /api/direct/projects/:id/delete {operationId,revision,members}; deletes all member Agents, retry same operation on partial result',namePolicy:'管理ProjectはWorkspace/担当タブ名へ同期。旧方式は村表示名のみ。ID・セッションは維持。',requests:{help:'node scripts/village.mjs help',list:'GET /api/direct/requests',get:'POST /api/direct/requests/get {humanRequestId}',operations:'delegate / results / finish: POST /api/direct/requests/:operation',policy:'人間の依頼ごとに通知権1枚。正式delegateで親子を登録し、委任なしはnative正常終了、委任ありは子結果を確認後のfinishとnative正常終了で全体完了。生PurpleMux送信・旧runを自動関連付けしない。'}}};}
+  discovery(){return {agents:this.data.agents.filter(a=>!a.deletedAt&&!a.runtimeRetiredTo).map(a=>({...agentIdentity(a),leaderForProjects:this.data.projects.filter(p=>p.leaderAgentId===a.id&&!p.deletedAt).map(p=>p.id),projectId:a.projectId||null,projectName:this.data.projects.find(p=>p.id===a.projectId)?.name||null,metadataRevision:a.metadataRevision||0,displayOrder:a.displayOrder??null})),projects:structuredClone(this.data.projects.filter(p=>!p.deletedAt)),workshops:structuredClone(this.data.workshops),management:{workshopConnection:'PUT /api/direct/workshops/:id {villageConnection:{url?,cliPath,authFile?}|null}; SSH next-session connection only; never include credentials; existing runtimes unchanged',workshopPattern:'PUT /api/direct/workshops/:id {iconPattern:[none|line|diamond x8]}; null resets to stable default; omitted fields preserved',help:'node scripts/village.mjs help',agentUpdate:'PUT /api/direct/agents/:id {revision,name?,projectId?,displayOrder?:integer|null}',projects:'POST /api/direct/projects {requestId,name}; PUT /api/direct/projects/:id {revision,name?,externalNotifications?:boolean (external delivery only; no replay),suspended?:boolean,displayOrder?:integer|null (display only)}',projectDelete:'GET /api/direct/projects/:id/delete-plan; POST /api/direct/projects/:id/delete {operationId,revision,members}; deletes all member Agents, retry same operation on partial result',namePolicy:'管理ProjectはWorkspace/担当タブ名へ同期。旧方式は村表示名のみ。ID・セッションは維持。',requests:{help:'node scripts/village.mjs help',list:'GET /api/direct/requests',get:'POST /api/direct/requests/get {humanRequestId}',operations:'delegate / results / finish: POST /api/direct/requests/:operation',policy:'人間の依頼ごとに通知権1枚。正式delegateで親子を登録し、委任なしはnative正常終了、委任ありは子結果を確認後のfinishとnative正常終了で全体完了。生PurpleMux送信・旧runを自動関連付けしない。'}}};}
   project(id){return this.data.projects.find(p=>p.id===id)||fail('Projectがありません',404);}
   projectDeletePlan(id){return deletionPlan(this,id);}
   deleteProject(id,input){return deleteProject(this,id,input);}
@@ -338,7 +339,7 @@ export class DirectAgents {
       catch(error){connectionAccess={runtime:a.villageConnection||null,error:error.message};}
       connectionAccess.note='設定変更は既存セッションへ反映されません。既存契約は保持し、必要な新セッションへの移行は別途承認してください。';
     }
-    return {agentId:id,...(connectionAccess?{connectionAccess}:{}),envelope:structuredClone(a.inputEnvelope||{mode:'migration-required'}),requiredContract:startupContract(a),newSessionContract:installContract(a),
+    return {agentId:id,registrationGuidance,...(connectionAccess?{connectionAccess}:{}),envelope:structuredClone(a.inputEnvelope||{mode:'migration-required'}),requiredContract:startupContract(a),newSessionContract:installContract(a),
       requiresFreshSession:a.inputEnvelope?.mode!=='startup-v2'||a.runtimeUpgrade?.state==='prepared'||!contractIdentity(a).matches,
       contractIdentity:contractIdentity(a),tracking:tracking.map(r=>({runId:r.id,state:modelOf(r).state.kind,requestId:r.humanRequestId})),
       initialInput:a.initialInput?{state:'awaiting-first-input',repair:{operation:'agents prepare-runtime',agentId:id,revision:a.metadataRevision||0},note:'未起動を照合できる場合だけ契約を再配置します。起動不明には適用しません。'}:null,
@@ -644,7 +645,7 @@ export class DirectAgents {
       return a;
     });
   }
-  async send(id,input,originKind='human'){return input.mode==='conversation'?this.conversations.start(id,input,originKind):this.flow.start(id,input,originKind);}
+  async send(id,input,originKind='human',options){return input.mode==='conversation'?this.conversations.start(id,input,originKind,options):this.flow.start(id,input,originKind);}
   async holdRetiredRun(r){if(r.queuedReason==='legacy-retirement-held')return r;return this.persist(async()=>{r.queuedReason='legacy-retirement-held';r.error='旧履歴退役の保留。旧仕事・遅延成果は自動再開しません。agents instructions と元依頼を確認し、人間が別途判断してください。';await this.save();return r;});}
   async attemptRun(r){return this.locked(r.agentId,async()=>{
     if(quarantinedRun(this.data,r))return r;
@@ -755,7 +756,10 @@ export class DirectAgents {
       if(coordinator)r.responseMode='ordinary-coordinator';
       if(plain&&startupContract(a)===5&&!legacyDelivery)r.responseMode='ordinary-secretary';
       const secretaryRole=legacyDelivery?'この配送は旧契約の仕事です。従来の成果確認とaccept/followup/ask手順を維持してください。必要なら village help で確認します。\n\n':plain&&startupContract(a)===5?'秘書として人間と相談し、明示依頼は原則Projectリーダーへ village order --run '+r.id+' \"依頼\" で任せます。結果を確認し不足なら同じ仕事へfollowup、十分なら普通に返答。accept/finishは不要です。\n\n':'';
-      const body=ordinary?this.flow.workerPrompt(r,workerGuide):coordinator?this.flow.coordinatorPrompt(r,workerGuide):([4,5].includes(startupContract(a))&&!plain?this.connectionRules(a).startup()+'\n':'')+secretaryRole+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
+      // Refresh this semantic reminder on each conversation input, including existing sessions.
+      // The program cannot infer a policy acknowledgement from arbitrary answer prose.
+      const replyGuidance=r.conversationId&&startupContract(a)===5?'返答の通知区分: 方針の了承・着手予告・依頼しただけ・作業中の報告だけなら、返答前に village conversations display \''+JSON.stringify({conversationId:r.conversationId,actorRunId:r.id,operationId:'display-progress-'+r.id,expectedVersion:0,mode:'progress'})+'\' を実行してください。既に指定済みならconversations getでdisplayVersionを確認します。これは仕事完了の申告ではありません。成果の回答・通常の相談への実質的な回答・人間に必要な判断/質問・障害報告は一律に抑制せず、通常replyで返してください。未指定のreplyは「完了」の証拠ではありません。\n\n':'';
+      const body=ordinary?this.flow.workerPrompt(r,workerGuide):coordinator?this.flow.coordinatorPrompt(r,workerGuide):([4,5].includes(startupContract(a))&&!plain?this.connectionRules(a).startup()+'\n':'')+secretaryRole+replyGuidance+(r.conversationId&&startupContract(a)===5?registrationGuidance+'\n\n':'')+policy+instruction+(plain?'':this.secretaryContext(a))+this.flow.context(r);
       // Legacy work already includes sessionHandover in flow.context. Plain prompts do not.
       const handover=(plain||ordinary||coordinator)&&r.runtimeHandover?'\n\n新セッションへの引継ぎ（追加許可ではありません）:\n'+JSON.stringify(r.runtimeHandover):'';
       const text=a.provider==='codex'?(body+handover).trim():body+handover;
@@ -808,6 +812,7 @@ export class DirectAgents {
   observationCommand(a,args){return this.monitor?this.monitor.execute(a,args):this.execute(a,args);}
   async observe(a){
     if(!this.units.context.getStore()?.agentIds?.has(a.id))return this.units.agent(a.id,()=>this.observe(a));
+    if(a.runtimeRetiredTo)return {available:false,turns:[],inputs:[]};
     if(this.agentDeleting(a))return this.persist(async()=>{this.releaseStuckRuns(a);this.updateAvailability(a);await this.save();return {available:false,turns:[],inputs:[]};});
     try{
       if(a.initialInput){
@@ -939,6 +944,7 @@ export class DirectAgents {
     }
   }
   async poll(a){
+    if(a.deletedAt&&a.deletion?.mode==='registration-only')return;
     if(this.locks.has(a.id)||!a.tabId||a.agentModel?.intent==='stop'&&a.agentModel.observation?.process==='absent')return;
     return this.locked(a.id,()=>this.observe(a));
   }
@@ -993,9 +999,10 @@ export class DirectAgents {
   }
 
   reconcileRuntimeStop(id,x){return reconcileRuntimeStop(this,id,x);}
-  async stop(id,{requireProcessEvidence=true}={}){return this.locked(id,async()=>{
+  async stop(id,{requireProcessEvidence=true,requireExistingOwnership=false}={}){return this.locked(id,async()=>{
     const a=this.agent(id);if(agentControls(a).state==='terminated'&&!requireProcessEvidence)return a;
-    if(!a.tabId)fail('tab識別情報がないため、PurpleMuxで確認してください');
+    if(!a.tabId)fail('tab識別情報がないため、停止は未確認です');
+    if(requireExistingOwnership&&(!Array.isArray(a.ownedProcesses)||!a.ownedProcesses.length))fail('保存済みの所有PID世代がないため、再利用されたプロセスへの停止を避けました。残存候補を確認してください');
     const {tabs}=await this.pmux(a,'tab','list','-w',a.workspaceId);
     let target=tabs.find(t=>t.tabId===a.tabId);
     if(target&&target.sessionName!==a.sessionName)fail('tabの識別情報が一致しません');
@@ -1033,7 +1040,7 @@ export class DirectAgents {
       }
       await this.save();
       });
-    }catch(e){if(e.persistenceFailure)throw e;await this.persist(async()=>{agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='終了結果不明。'+e.message+' 再度終了を選ぶと対象tabの存在を照合します。';await this.save();});}
+    }catch(e){if(e.persistenceFailure)throw e;await this.persist(async()=>{agentChange(a,{type:'observe',actor:'program',observation:{connected:false,process:'unknown',activity:'unknown',canSteer:false}});a.error='終了結果不明。'+e.message+'\n'+registrationGuidance;await this.save();});}
     return a;
-  });}
+  }).catch(error=>{throw registrationError(error);});}
 }

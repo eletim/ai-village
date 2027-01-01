@@ -492,7 +492,7 @@ export class RequestFlow {
  const eligible=[];for(const r of queued){if(quarantinedRun(this.d.data,r))continue;const a=this.d.data.agents.find(a=>a.id===r.agentId);if(a&&!retirementRunAllowed(this.d.data,a,r)){await this.d.holdRetiredRun(r);continue;}eligible.push(r);}
  const first=new Map();for(const r of eligible.sort((a,b)=>a.createdAt.localeCompare(b.createdAt)))if(this.schedulable(r)&&!first.has(r.agentId))first.set(r.agentId,r);
  const dispatched=Promise.allSettled([...first.values()].map(r=>r.conversationId?this.d.units.agent(r.agentId,()=>this.dispatchQueued(r)):this.d.units.run(r.humanRequestId,()=>this.dispatchQueued(r))));
- if(wait){await dispatched;await Promise.allSettled([...this.dispatching.values()]);}
+ if(wait)await dispatched;
  }
  async notifications(requests=this.requests){
   await notifyHumanWaits(this,requests);

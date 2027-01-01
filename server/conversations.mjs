@@ -117,7 +117,7 @@ export class Conversations {
   const r={id:randomUUID(),requestId,agentId:c.agentId,conversationId:c.id,conversationSequence:++c.sequence,conversationSource:source,origin:source.kind==='human'?'human':'conversation-delivery',instruction,attachments,travelContexts,createdAt:now(),notificationPolicy:'conversation'};
   initializeRun(r,{actor:source.kind==='human'?'human':'program'});this.d.data.runs.push(r);return r;
  }
- async start(agentId,x,origin='human'){
+ async start(agentId,x,origin='human',{waitDispatch=true}={}){
   if(origin!=='human')fail('会話の人間発言は人間用送信口から作成してください',403);
   if(x.steerTarget)fail('会話の追記先は送信直前に基盤が照合します。steerTargetは指定できません',400);
   key(x.requestId);text(x.instruction);
@@ -144,7 +144,9 @@ export class Conversations {
    const r=this.enqueue(c,{requestId:x.requestId,instruction:x.instruction,source:{kind:'human',...(scoped?{scope:scoped.scope,targetPermission:structuredClone(scoped.q.requestedBy.authorization),targetDecisionId:purposeView(this.d.data,scoped.q).decision?.id||null}:{})},attachments,travelContexts});r.conversationPayload=payload;
    await this.d.save();return r;
   }));
-  await this.d.flow.dispatchReady(undefined,true);return r;
+  // Saved input is durable independently of native delivery. Scope the wakeup to
+  // this Agent; unrelated slow transports must not delay its HTTP acknowledgement.
+  await this.d.flow.dispatchReady(this.d.data.runs.filter(x=>x.agentId===r.agentId&&runState(x)==='queued'),waitDispatch);return r;
  }
  // Addressed input uses the same conversation queue. Its scope comes only from
  // the saved human input; the sender cannot supply or enlarge a received scope.
@@ -370,6 +372,8 @@ export class Conversations {
  settle(q){
   // Reset withdrawals are operator-visible history, not automatic successor work.
   if(q.runtimeReset)return false;
+  // Keep the withdrawal in history without waking a deregistered secretary.
+  if(this.retiredSecretary(this.record(q.conversationId)))return false;
   const c=this.record(q.conversationId),w=rootNode(q),s=latest(w),before=c.deliveries.length;
   if(w.state.kind==='completed'&&w.state.by==='human'||w.state.kind==='withdrawn'&&w.decisions.at(-1)?.actor==='human')this.deliver(c,q,'human-closure:'+q.id,'important-change',{state:w.state,text:'人間が仕事の状態を変更しました。成果採用や外部効果の完了を推定せず、既存記録を確認してください。'});
   for(const e of w.metadata.reporting?.reports||[])if(['question','extension'].includes(e.kind))this.deliver(c,q,'report:'+e.id,e.kind,e);
@@ -402,11 +406,15 @@ export class Conversations {
   (e.attempts||=[]).push({runId:old.id,state:structuredClone(old.runModel.state)});e.runId=r.id;
   const receipt={deliveryId:e.id,previousRunId:old.id,runId:r.id,workReexecuted:false};c.operations.push({id:x.operationId,payload,receipt,at:now()});await this.d.save();return structuredClone(receipt);
  }));}
+ retiredSecretary(c){
+  const a=this.d.data.agents.find(a=>a.id===c.agentId);
+  return a?.deletedAt&&a.deletion?.mode==='registration-only';
+ }
  async recoverDecisions(){
   return this.d.locked('request-graph',()=>this.d.persist(async()=>{
    let changed=false;
    for(const r of this.d.data.runs)if(retireDecisionReminder(this.d.data,r))changed=true;
-   for(const c of this.d.data.conversations)for(const q of this.d.data.requests.filter(q=>q.conversationId===c.id&&!q.runtimeReset))if(recoverMissingDecision(this,c,q))changed=true;
+   for(const c of this.d.data.conversations)if(!this.retiredSecretary(c))for(const q of this.d.data.requests.filter(q=>q.conversationId===c.id&&!q.runtimeReset))if(recoverMissingDecision(this,c,q))changed=true;
    if(changed)await this.d.save();return changed;
   }));
  }
