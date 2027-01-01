@@ -6,6 +6,7 @@ import {verifyAbsentProcessesScript,verifyPaneOwnerScript,stopProcessesScript} f
 async function setup(t){
  const f=await fixture(t),d=f.service,a=f.agents[0],p=await d.putProject({requestId:randomUUID(),name:'cleanup chain'});a.projectId=p.id;a.managedSlot={id:'slot',generation:'generation',bindingEndpoint:'endpoint'};a.launchReceipt={operationId:'launch'};a.ownedProcesses=[{pid:99999999,start:'123',bootId:'boot'}];
  const slot={agentId:a.id,generation:'generation',launchId:'launch',ownedProcesses:a.ownedProcesses,shell:{tabId:'shell',sessionName:'shell-session',pid:99999998,startTicks:'124',bootId:'boot'}};
+ a.initialTabId=slot.shell.tabId;
  let stopped=false,cleaned=false,effects=0,receipt;
  const displays=()=>[{tabId:a.tabId,sessionName:a.sessionName},{tabId:'shell',sessionName:'shell-session'}];
  d.pmux=async(_a,cmd,action)=>{

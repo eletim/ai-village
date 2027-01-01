@@ -14,7 +14,7 @@ for name in x['sessions']:out['sessions'].append({'sessionName':name,'status':('
 print(json.dumps(out))`;
 export function cleanupTargets(a,slot,peer){
  const processes=[...(a.ownedProcesses||[]),...(slot?.ownedProcesses||[]),...(a.launchReceipt?.pid?[{pid:a.launchReceipt.pid,start:a.launchReceipt.startTicks,bootId:a.launchReceipt.bootId}]:[]),...(slot?.shell?.pid?[{pid:slot.shell.pid,start:slot.shell.startTicks,bootId:slot.shell.bootId}]:[]),...(peer?.items||[]).flatMap(i=>i.record?[i.record]:[])];
- const displays=[{tabId:a.tabId,sessionName:a.sessionName},slot?.shell,a.launchReceipt,{tabId:a.initialTabId,sessionName:a.initialInput?.sessionName},...(peer?.items||[]).map(i=>i.display)].filter(x=>x?.tabId);
+ const displays=[{tabId:a.tabId,sessionName:a.sessionName},slot?.shell,a.launchReceipt,{tabId:a.initialTabId,sessionName:a.initialInput?.sessionName||(a.initialTabId&&a.initialTabId===slot?.shell?.tabId?slot.shell.sessionName:null)||(a.initialTabId&&a.initialTabId===a.launchReceipt?.tabId?a.launchReceipt.sessionName:null)},...(peer?.items||[]).map(i=>i.display)].filter(x=>x?.tabId);
  return {processes:[...new Map(processes.map(r=>[r.pid+':'+r.start,r])).values()],sessions:[...new Set([a.sessionName,a.initialInput?.sessionName,a.launchReceipt?.sessionName,...displays.map(x=>x.sessionName)].filter(Boolean))],displays:[...new Map(displays.map(x=>[x.tabId+':'+(x.sessionName||''),x])).values()]};
 }
 export async function assessCleanup(d,a,slot,peer,items,conflicts,error){
